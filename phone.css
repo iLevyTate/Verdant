@@ -1,0 +1,119 @@
+/* The dock and its tool readout belong to the compact layout. */
+.phone-dock, .phone-context { display: none; }
+
+@media (max-width: 900px) {
+  body {
+    --phone-ink: #203d31;
+    --phone-muted: #52675a;
+    --phone-surface: #fafbf4;
+    --phone-line: #c5d1c1;
+    --phone-accent: #254f3d;
+    --phone-on-accent: #f8fbed;
+    --phone-tint: #e8eee0;
+    --phone-left: max(12px, env(safe-area-inset-left));
+    --phone-right: max(12px, env(safe-area-inset-right));
+    --dock-bottom: max(8px, env(safe-area-inset-bottom));
+    --sheet-bottom: calc(var(--dock-bottom) + 74px);
+  }
+  body.night-ui {
+    --phone-ink: #e0edda;
+    --phone-muted: #bed0b7;
+    --phone-surface: #263c31;
+    --phone-line: #526d58;
+    --phone-accent: #c2dfb1;
+    --phone-on-accent: #203a2f;
+    --phone-tint: #334b3b;
+  }
+  .app-shell .topbar {
+    height: calc(54px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--phone-right) 0 var(--phone-left);
+    border-bottom: 1px solid var(--phone-line); background: var(--phone-surface); color: var(--phone-ink);
+  }
+  .topbar .brand {font-size:27px; gap:7px}
+  .app-shell .top-actions {gap:6px}
+  .top-actions #walletBtn {min-height:44px;font-size:14px;border:0;background:transparent;color:var(--phone-ink)}
+  .top-actions #walletBtn strong {font-size:15px}
+  .top-actions #guideBtn {width:44px;height:44px;color:var(--phone-ink)}
+  .app-shell .top-actions :is(.get-app-btn,#careToggle,#saveBtn) {display:none!important}
+  .app-shell .world-heading {
+    top: calc(67px + env(safe-area-inset-top)); left:var(--phone-left); right:var(--phone-right);
+    width:auto; transform:none; text-align:left; pointer-events:none;
+  }
+  .world-heading h1 {font-size:clamp(25px,6vw,36px);letter-spacing:-.035em;color:var(--phone-ink);margin:0;white-space:normal;line-height:1.1}
+  .app-shell .world-heading .world-biome {display:inline-flex;pointer-events:auto;min-height:44px;margin:0;font-size:13px;color:var(--phone-muted)}
+  .world-biome #seedLabel {font-size:11px}
+  .app-shell .world-heading :is(.rank-chip,.care-status-chip), .app-shell :is(.scene-actions,.bottom-bar,.journal,.harvest-button) {display:none!important}
+
+  .phone-dock,.phone-context,.app-shell .kit,.care-open .vitals,#inspector {
+    box-sizing:border-box; border:1px solid var(--phone-line); background:var(--phone-surface); color:var(--phone-ink);
+    box-shadow:0 4px 18px #172c2212; border-radius:17px;
+  }
+  .phone-dock {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;position:absolute;
+    z-index:31;left:var(--phone-left);right:var(--phone-right);bottom:var(--dock-bottom);
+    height:64px;padding:5px;pointer-events:auto;
+  }
+  .phone-dock button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:12px;font-size:13px;line-height:1;font-weight:600;color:var(--phone-muted)}
+  .phone-dock button svg,.phone-context button svg,.phone-tool-grid svg {width:20px;height:20px}
+  .phone-dock button:is(.current,[aria-pressed=true],[aria-expanded=true]) {background:var(--phone-accent);color:var(--phone-on-accent)}
+  .phone-context {
+    position:absolute;bottom:var(--sheet-bottom);left:var(--phone-left);right:var(--phone-right);
+    display:flex;align-items:center;gap:8px;min-height:55px;padding:4px 5px 4px 14px;pointer-events:auto;
+  }
+  .phone-tool-caption {min-width:0;flex:1;display:grid;gap:3px}
+  .phone-tool-caption strong {font-size:15px;line-height:1.15}.phone-tool-caption span {font-size:13px;color:var(--phone-muted);line-height:1.25}
+  .phone-context button {min-height:44px;min-width:44px;background:var(--phone-tint);color:var(--phone-ink);border-radius:11px}
+  .phone-context button:disabled {opacity:.42}
+  .phone-context #phoneCancelMove {padding:0 8px;font-size:13px}
+  .phone-context [hidden],body:not(.tray-collapsed) .phone-context,.care-open .phone-context,.inspecting .phone-context,
+  .ui-hidden .phone-context,.ui-hidden .phone-dock {display:none}
+
+  .app-shell .kit {
+    left:var(--phone-left);right:var(--phone-right);top:auto;bottom:var(--sheet-bottom);width:auto;
+    min-height:0;height:auto;max-height:min(45dvh,340px);padding:10px;display:flex;flex-direction:column;gap:7px;
+    overflow:auto;overscroll-behavior:contain;
+  }
+  body.tray-collapsed .app-shell .kit,body.care-open .app-shell .kit,body.inspecting .app-shell .kit,.app-shell .kit .tray-handle {display:none}
+  .kit .tabs {flex:none;display:flex;width:100%;height:44px;margin:0;gap:4px;padding:0;border:0;background:transparent}
+  .kit .tabs button {flex:1;min-height:44px;border-radius:10px;font-size:14px;color:var(--phone-muted);background:var(--phone-tint)}
+  .kit .tabs button[aria-selected=true] {color:var(--phone-on-accent);background:var(--phone-accent)}
+  .kit .element-grid {display:grid;flex:none;grid-template-columns:none;grid-template-rows:auto;grid-auto-flow:column;grid-auto-columns:92px;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:2px;padding:2px 2px 5px;overscroll-behavior-x:contain}
+  .kit .element-card,.kit .element-card.active {min-height:98px;height:98px;scroll-snap-align:start;background:var(--phone-tint);border:1px solid var(--phone-line);border-radius:12px}
+  .kit .element-card.active {border:2px solid var(--phone-accent)}
+  .kit .element-card .element-label {font-size:13px;color:var(--phone-ink)}
+  .kit :is(.placement-tools,.brush-control) {flex:none;min-height:44px}
+  .kit [hidden] {display:none!important}
+  .care-open .app-shell .vitals,#inspector {
+    left:var(--phone-left);right:var(--phone-right);top:auto;bottom:var(--sheet-bottom);width:auto;
+    max-height: min(52dvh,530px);height:auto;z-index:29;
+  }
+  .care-open .app-shell .vitals {display:flex;height:min(52dvh,530px);padding:8px 14px 10px}
+  .care-open .settings-content,.care-open .settings-tabs button {font-size:14px}
+  .care-open .settings-content :is(label,strong,p,button), #inspector :is(summary,button) {font-size:14px}
+  #inspector {padding:12px 15px;overflow:auto;overscroll-behavior:contain}
+  #inspector .inspect-actions button {min-height:44px}
+  .world-toast {top:calc(57px + env(safe-area-inset-top));bottom:auto;pointer-events:none;font-size:13px}
+  #phoneToolsDialog {width:min(440px,calc(100% - 24px));max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow:auto;text-align:left;padding:20px;background:var(--phone-surface);color:var(--phone-ink)}
+  #phoneToolsDialog h2 {font-size:29px;margin:8px 0 14px;text-align:left}
+  #phoneToolsDialog h3 {font:600 15px/1.4 var(--sans,sans-serif);margin:17px 0 8px;color:var(--phone-muted);clear:both}
+  #phoneToolsDialog .playback {position:static;display:flex;flex-wrap:wrap;justify-content:center;gap:2px;width:100%;height:auto;border-color:var(--phone-line);background:var(--phone-tint)}
+  #phoneToolsDialog .playback .day-label {display:inline-flex;font-size:12px}
+  #phoneToolsDialog .playback .time-divider {display:none}
+  #phoneToolsDialog .harvest-button {position:static;display:flex;transform:none;width:100%;max-width:none;height:44px;margin:0 0 8px;padding:0 12px;justify-content:center;font-size:14px;gap:8px}
+  #phoneToolsDialog .harvest-count {position:static}
+  .phone-tool-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+  .phone-tool-grid button {display:flex;align-items:center;gap:9px;text-align:left;min-height:46px;padding:8px 10px;color:var(--phone-ink);background:var(--phone-tint);border-radius:9px;font-size:14px}
+  .phone-tool-grid button:disabled {opacity:.45}
+}
+@media (max-width:900px) and (orientation:landscape) and (max-height:549px) {
+  body {--phone-rail:min(35vw,310px)}
+  .phone-context,.phone-dock,.app-shell .kit,.care-open .app-shell .vitals,#inspector {left:auto;right:var(--phone-right);width:var(--phone-rail)}
+  .app-shell .world-heading {right:calc(var(--phone-rail) + var(--phone-right) + 10px);top:calc(60px + env(safe-area-inset-top))}
+  .app-shell .world-heading h1 {font-size:22px}
+  .app-shell .world-heading .world-biome {display:none}
+  .app-shell .kit {max-height:calc(100dvh - var(--sheet-bottom) - 64px - env(safe-area-inset-top))}
+  .care-open .app-shell .vitals,#inspector {max-height:calc(100dvh - var(--sheet-bottom) - 12px - env(safe-area-inset-top))}
+  .care-open .app-shell .vitals {height:calc(100dvh - var(--sheet-bottom) - 12px - env(safe-area-inset-top))}
+  .care-open .care-header {padding:0}.care-open .care-title {height:auto;min-height:0}
+  .care-open .app-shell .vitals {z-index:32}
+  .phone-tool-caption span {font-size:12px}
+}

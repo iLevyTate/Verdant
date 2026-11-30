@@ -35,7 +35,26 @@ function build(type,variant,scene,quality='auto'){
  const detail=quality==='overview'?.26:quality==='medium'?.46:quality==='performance'?.38:quality==='cinematic'?1:window.innerWidth<900?.58:.72;const g=new MeshBuilder(detail),r=C.rng('botanical-v1 '+type+' '+variant),leaf=rgb(['#416331','#596b3c','#315d38'][variant]),young=rgb(['#81925a','#a0a364','#608653'][variant]),stem=rgb('#4e5e32'),bark=rgb('#a08b6e');
  if(type==='fern')for(let j=0,fronds=quality==='overview'?8:quality==='performance'?10:[12,10,14][variant];j<fronds;j++){
   const angle=j/fronds*TAU+r()*.35,L=.75+r()*.5,H=.50+r()*.45,point=t=>[Math.cos(angle)*L*t,.05+H*Math.sin(t*1.9)-.06*t*t,Math.sin(angle)*L*t];g.part=1;g.curve(Array.from({length:13},(_,i)=>point(i/12)),.012,.003,stem,6);g.part=0;
-  for(let k=2;k<12;k++){const t=k/12,p=point(t),reach=(Math.sin(t*Math.PI)*.20+.025)*(1+.15*r());for(const side of[-1,1]){const a=angle+side*1.05,tip=[p[0]+Math.cos(a)*reach,p[1]+.02-reach*.08,p[2]+Math.sin(a)*reach];g.blade(p,tip,reach*.22,k%3?leaf:young,{shape:'fern',rows:quality==='cinematic'?9:6,curl:.02,fold:.009});}}
+  for(let k=2;k<12;k++){
+   const t=k/12,p=point(t),reach=(Math.sin(t*Math.PI)*.20+.025)*(1+.15*r());
+   for(const side of[-1,1]){
+    const a=angle+side*1.05,tip=[p[0]+Math.cos(a)*reach,p[1]+.02-reach*.08,p[2]+Math.sin(a)*reach];
+    const pigment=k%3?leaf:young;
+    if(quality==='overview'||quality==='performance'){
+     // A folded kite keeps the pinna readable at a few pixels across.
+     const width=reach*.27,midX=p[0]+(tip[0]-p[0])*.46,midZ=p[2]+(tip[2]-p[2])*.46;
+     const dx=-Math.sin(a)*width,dz=Math.cos(a)*width;
+     const start=g.vertex(p,pigment,[.5,0]);
+     g.vertex([midX+dx,p[1]+.015,midZ+dz],pigment,[0,.46]);
+     g.vertex([midX,p[1]+.035,midZ],mix(pigment,1.16),[.5,.46]);
+     g.vertex([midX-dx,p[1]+.015,midZ-dz],pigment,[1,.46]);
+     g.vertex(tip,young,[.5,1]);
+     g.tri(start,start+1,start+2);g.tri(start,start+2,start+3);
+     g.tri(start+1,start+4,start+2);g.tri(start+2,start+4,start+3);
+     for(let i=start;i<start+5;i++){const offset=i*4;g.organs[offset]=p[0];g.organs[offset+1]=p[1];g.organs[offset+2]=p[2];g.organs[offset+3]=.16+t*.3;}
+    }else g.blade(p,tip,reach*.22,pigment,{shape:'fern',rows:quality==='cinematic'?9:6,curl:.02,fold:.009});
+   }
+  }
  }
  else if(type==='moss'){
   // A cushion is lumpy, with an uneven edge and lighter new growth on the
