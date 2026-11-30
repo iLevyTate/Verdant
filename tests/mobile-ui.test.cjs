@@ -28,6 +28,31 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
 }
 async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
 (async()=>{
+ const phone=await app();
+ phone.click('#phoneBuild');
+ assert.equal(phone.$('#phoneBuild').getAttribute('aria-expanded'),'true');
+ phone.click('.tabs [data-category=terrain]');
+ assert.equal(phone.$('#phoneBuild').getAttribute('aria-expanded'),'true');
+ phone.click('[data-element=raise]');
+ assert.equal(phone.$('#phoneBuild').getAttribute('aria-expanded'),'false');
+ const undisturbed=JSON.stringify(phone.world.state.heights);
+ for(const [type,id] of [['pointerdown',1],['pointerdown',2],['pointerup',2],['pointerup',1]]){
+  const event=new phone.window.Event(type,{bubbles:true,cancelable:true});
+  Object.assign(event,{button:0,pointerType:'touch',pointerId:id,isPrimary:id===1,clientX:id,clientY:1});
+  phone.canvas.dispatchEvent(event);
+ }
+ assert.equal(JSON.stringify(phone.world.state.heights),undisturbed,'a pinch on soil must not start a brush stroke');
+ phone.click('#phoneCare');
+ assert.equal(phone.$('#phoneCare').getAttribute('aria-expanded'),'true');
+ phone.click('#phoneBuild');
+ assert.equal(phone.$('#phoneCare').getAttribute('aria-expanded'),'false');
+ assert.equal(phone.$('#phoneBuild').getAttribute('aria-expanded'),'true');
+ phone.click('#phoneTools');
+ assert(phone.$('#phonePlayback .playback') && phone.$('#phoneHarvest #harvestAllBtn'));
+ phone.click('#phoneToolsDialog [data-close]');
+ assert(phone.$('.bottom-bar .playback') && phone.$('.app-shell #harvestAllBtn'));
+ phone.click('#phoneExplore');
+ assert.equal(phone.$('#phoneExplore').getAttribute('aria-pressed'),'true');
  let a=await app();assert(a.world,'the production game must finish binding the phone UI');assert(a.$('body').classList.contains('tray-collapsed'),'phones must open in a clear observe view');const initialCount=a.world.state.entities.length;a.pointer(3.8,0);assert.equal(a.world.state.entities.length,initialCount,'the initial view must not plant accidentally');assert(!a.$('.app-shell').hasAttribute('inert'),'the ready app must expose its working controls');
  a.click('#careToggle');assert(a.$('body').classList.contains('care-open'));a.change('#glassSelect','false');assert.equal(a.world.glass,false);a.click('#undoBtn');assert.equal(a.world.state.glassVisible,true);a.change('#motionSelect','reduced');assert(a.$('body').classList.contains('reduced-motion'));a.change('#matureSelect','false');assert.equal(a.world.state.maturePreview,false);a.click('#closeCare');
  a.click('#inspectBtn');a.pointer(0,0);assert(!a.$('#inspector').hidden);a.click('#trimBonsai');assert.equal(a.world.state.entities[0].pruning,.84);a.click('#undoBtn');assert.equal(a.world.state.entities[0].pruning,undefined);a.pointer(0,0);a.click('#trimBonsai');a.click('#regrowBonsai');assert(a.world.state.entities[0].regrowing);a.click('#focusOne');assert(a.$('#inspector').hidden);assert.equal(a.world.closeup,1);

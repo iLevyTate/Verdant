@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const APP_RELEASE='release-adf490a1c384a83d';
+  const APP_RELEASE='release-954fb16773d3a279';
   let canEdit=!(typeof MessageChannel!=='undefined'&&navigator.serviceWorker?.controller?.postMessage),blockReason='';
   let promptEvent,registration,applyingUpdate=false,offlineReady=false,deferredWorker,needsReload=false,lastCheck=0,checking=false,checkMessage='',reloading=false;
   let hadController=!!navigator.serviceWorker?.controller;

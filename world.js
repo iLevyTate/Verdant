@@ -93,7 +93,7 @@ class TerrariumWorld{
   this.shadow=new B.ShadowGenerator(this.quality===1?1024:2048,this.sun);this.shadow.useBlurExponentialShadowMap=true;this.shadow.blurKernel=this.quality===1?12:24;this.shadow.normalBias=.012;this.shadow.bias=.0008;this.shadow.darkness=.23;this.sun.shadowMinZ=1;this.sun.shadowMaxZ=34;this.sun.autoUpdateExtends=true;
   this.mat=new B.StandardMaterial('soft botanical colors',s);this.mat.diffuseColor=B.Color3.White();this.mat.specularColor=new B.Color3(.025,.025,.025);this.mat.backFaceCulling=false;
   this.makeStage();this.makeVessel();this.makeEffects();this.rebuild(state);this.resize();if(root.VerdantGraphics)root.VerdantGraphics.configure(this,state.graphics);
-  this.engine.onContextLostObservable?.add(()=>{this.contextLost=true;window.dispatchEvent?.(new Event('verdant:renderer-lost'));});this.engine.onContextRestoredObservable?.add(()=>{this.contextLost=false;this.renderDirty=true;window.dispatchEvent?.(new Event('verdant:renderer-restored'));});this.engine.onResizeObservable?.add(()=>{this.canvasCleared=true;});this.engine.runRenderLoop(()=>this.renderFrame());this.handleResize=()=>this.requestResize();window.addEventListener('resize',this.handleResize);if(window.ResizeObserver){this.layoutObserver=new window.ResizeObserver(this.handleResize);for(const node of document.querySelectorAll('.safe-viewport,.topbar,.world-heading,.kit,.vitals,.journal,.inspector,.desktop-rail,.scene-actions,.interaction-hint,.bottom-bar'))this.layoutObserver.observe(node);}
+  this.engine.onContextLostObservable?.add(()=>{this.contextLost=true;window.dispatchEvent?.(new Event('verdant:renderer-lost'));});this.engine.onContextRestoredObservable?.add(()=>{this.contextLost=false;this.renderDirty=true;window.dispatchEvent?.(new Event('verdant:renderer-restored'));});this.engine.onResizeObservable?.add(()=>{this.canvasCleared=true;});this.engine.runRenderLoop(()=>this.renderFrame());this.handleResize=()=>this.requestResize();window.addEventListener('resize',this.handleResize);if(window.ResizeObserver){this.layoutObserver=new window.ResizeObserver(this.handleResize);for(const node of document.querySelectorAll('.safe-viewport,.topbar,.world-heading,.kit,.vitals,.journal,.inspector,.desktop-rail,.scene-actions,.interaction-hint,.bottom-bar,.phone-context,.phone-dock'))this.layoutObserver.observe(node);}
  }
  material(name,hex,alpha=1){const m=new B.StandardMaterial(name,this.scene);m.diffuseColor=color(hex);m.specularColor=new B.Color3(.02,.02,.02);m.alpha=alpha;return m;}
  makeStage(){
@@ -402,6 +402,15 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
   const box=selector=>{const e=document.querySelector?.(selector);if(!e||e.hidden||window.getComputedStyle?.(e)?.display==='none'||selector!=='.safe-viewport'&&window.getComputedStyle?.(e)?.visibility==='hidden')return null;const r=e.getBoundingClientRect?.();return r&&r.width>0&&r.height>0?r:null;},safe=box('.safe-viewport');
   let left=safe?.left||0,top=safe?.top||0,right=safe?.right||w,bottom=safe?.bottom||h;
   if(!document.body.classList.contains?.('ui-hidden')){
+   const dock = box('.phone-dock');
+   if (dock && w <= 900) {
+     const heading = box('.world-heading'), header = box('.topbar');
+     top = Math.max(top, (heading || header)?.bottom + 5 || top);
+     const panels = [dock, box('.phone-context'), box('.kit'), box('.vitals'), box('.inspector')].filter(Boolean);
+     if (w > h && h < 550) right = Math.min(right, ...panels.map(panel => panel.left - 8));
+     else bottom = Math.min(bottom, ...panels.map(panel => panel.top - 8));
+     return {left, top, width: Math.max(1, right-left), height: Math.max(1, bottom-top)};
+   }
    const phone=w<=900,landscape=phone&&w>h&&h<550,collapsed=document.body.classList.contains?.('tray-collapsed')||false,header=box('.topbar'),heading=box('.world-heading'),kit=box('.kit'),actions=box('.scene-actions'),footer=box('.bottom-bar');
    top=Math.max(top,header?header.bottom+8:phone?(landscape?108:146):90,heading?heading.bottom+12:0);bottom=Math.min(bottom,footer?footer.top-12:phone?h-(landscape?80:80+(collapsed?112:268)+68):h-80);
    if(landscape){left=Math.max(left,actions?actions.right+12:112);const panel=box('.vitals')||box('.inspector');right=Math.min(right,kit?kit.left-12:w-12);if(panel){if(panel.left>w*.4)right=Math.min(right,panel.left-12);else left=Math.max(left,panel.right+12);}}
