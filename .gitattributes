@@ -1,0 +1,6 @@
+# Offline asset hashes must match the bytes served by Pages.
+*.html text eol=lf
+*.css text eol=lf
+*.js text eol=lf
+*.webmanifest text eol=lf
+*.svg text eol=lf
