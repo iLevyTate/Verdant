@@ -136,6 +136,6 @@ The scene test uses Babylon's official NullEngine and `@napi-rs/canvas` to valid
 
 ## Credits
 
-- Rendering engine: Babylon.js 8.32.0, Apache License 2.0. See `vendor/BABYLON-LICENSE.md`.
+- Rendering engine: Babylon.js 9.40.0, Apache License 2.0. See `vendor/BABYLON-LICENSE.md`.
 - Studio environment: Babylon.js Assets contributors, Creative Commons Attribution 4.0. The environment is unchanged apart from its filename. See `assets/ATTRIBUTION.md` and `assets/BABYLON-ASSETS-LICENSE.txt`.
 - Plant meshes, archived animals, terrain, and audio are generated from this project's source code. Brand artwork was generated with OpenAI image generation. No external model downloads are needed to play. Scanned surface maps from Poly Haven are CC0 and bundled locally.
