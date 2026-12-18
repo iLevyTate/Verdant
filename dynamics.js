@@ -4,7 +4,9 @@ class PlantSurface extends B.MaterialPluginBase{
  constructor(material,type){super(material,'VerdantPlantSurface',190,{VERDANT_PLANT:false});this.type=type;this._enable(true);}
  isCompatible(language){return language===B.ShaderLanguage.GLSL;}
  prepareDefines(d,s,m){d.VERDANT_PLANT=m.isVerticesDataPresent('verdantOrgan');}
- getAttributes(a){a.push('verdantOrgan');}
+ // Babylon binds only attributes listed on the effect. Missing instance
+ // data makes every shared fern render at zero growth and full wilt.
+ getAttributes(a){a.push('verdantOrgan','verdantState');}
  getUniforms(){return{ubo:[{name:'verdantMotion',size:4,type:'vec4'},{name:'verdantTime',size:1,type:'float'},{name:'verdantCare',size:4,type:'vec4'},{name:'verdantTouch',size:4,type:'vec4'}],vertex:'uniform vec4 verdantMotion; uniform float verdantTime; uniform vec4 verdantCare; uniform vec4 verdantTouch;'};}
  bindForSubMesh(buffer,scene,engine,sub){const data=sub.getRenderingMesh().metadata?.verdantState||[1,0,1,0],motion=scene.metadata?.verdantMotion||{time:0,wind:0},touch=scene.metadata?.verdantTouch||{x:0,z:0,radius:1,strength:0},still=['moss','succulent','cactus','mushroom'].includes(this.type);buffer.updateFloat4('verdantMotion',data[0],data[1],still?0:motion.wind,Math.max(.1,data[2]));buffer.updateFloat('verdantTime',motion.time);buffer.updateFloat4('verdantCare',data[3]||0,still?0:this.type==='tree'?.18:1,0,0);buffer.updateFloat4('verdantTouch',touch.x,touch.z,Math.max(.1,touch.radius),touch.strength);}
  getCustomCode(type){if(type==='fragment')return{CUSTOM_FRAGMENT_DEFINITIONS:'#ifdef VERDANT_PLANT\nvarying float vVerdantDroop;\n#endif',
@@ -55,6 +57,13 @@ class SoilSurface extends B.MaterialPluginBase{
 float mineralWeight=smoothstep(.18,.62,vVerdantSoil.y)*.48;vec3 mineralColor=toLinearSpace(texture2D(verdantMineralSampler,vVerdantGround.xz*.65).rgb);
 if(verdantSurfaceDetail>.5&&mineralWeight>.08){vec3 weights=pow(abs(normalW),vec3(4.0));weights/=max(.0001,weights.x+weights.y+weights.z);mineralColor=mineralColor*weights.y+toLinearSpace(texture2D(verdantMineralSampler,vVerdantGround.zy*.65).rgb)*weights.x+toLinearSpace(texture2D(verdantMineralSampler,vVerdantGround.xy*.65).rgb)*weights.z;}
 surfaceAlbedo=mix(surfaceAlbedo,mineralColor*.72,mineralWeight);surfaceAlbedo*=1.0-vVerdantSoil.z*.08;
+// Fine moss colonises moist, sheltered banks. Use the actual substrate
+// texture for small variations so flecks stay put while the soil is edited.
+float cover=vVerdantSoil.w;
+float fleck=clamp((mineralColor.g-.12)*3.2,-.36,.6);
+float leafLitter=smoothstep(.25,.76,cover+fleck*.58);
+vec3 moss=mix(vec3(.044,.085,.011),vec3(.155,.235,.044),clamp(.45+fleck,0.,1.));
+surfaceAlbedo=mix(surfaceAlbedo,moss,leafLitter*.83);
 #endif
 `,
  '!float roughness=reflectivityOut\\.roughness;':`float roughness=reflectivityOut.roughness;

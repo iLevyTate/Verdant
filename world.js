@@ -88,9 +88,9 @@ class TerrariumWorld{
  constructor(canvas,state){
   this.canvas=canvas;this.state=state;this.templates={};this.visuals=new Map;this.animals=[];this.floating=[];this.terrain=null;this.time=0;this.raining=0;this.night=0;this.lastClimate=-100;this.brushRadius=.85;this.quality=window.innerWidth<700?1:2;
   this.engine=new B.Engine(canvas,true,{preserveDrawingBuffer:false,stencil:true,powerPreference:'high-performance',adaptToDeviceRatio:false});this.engine.setHardwareScalingLevel(Math.max(1,window.devicePixelRatio/1.6));this.scene=new B.Scene(this.engine);const s=this.scene;s.clearColor=B.Color4.FromHexString('#ecede4ff');s.ambientColor=color('#b6bca2');s.skipPointerMovePicking=true;s.skipPointerDownPicking=true;s.skipPointerUpPicking=true;
-  this.camera=new B.ArcRotateCamera('camera',-Math.PI/2-.13,1.04,18,new V(0,1.05,0),s);this.camera.lowerBetaLimit=.4;this.camera.upperBetaLimit=1.42;this.camera.lowerRadiusLimit=9;this.camera.upperRadiusLimit=48;this.camera.wheelDeltaPercentage=.015;this.camera.pinchDeltaPercentage=.008;this.camera.panningSensibility=0;this.camera.inertia=.77;this.camera.attachControl(canvas,true);this.camera.inputs.attached.pointers.buttons=[0,1,2];this.camera.angularSensibilityX=350;this.camera.angularSensibilityY=420;this.camera.fov=.68;this.camera.minZ=.1;this.camera.maxZ=180;
-  this.hemi=new B.HemisphericLight('soft skylight',new V(.2,1,0),s);this.hemi.intensity=.27;this.hemi.diffuse=color('#fff5db');this.hemi.groundColor=color('#80946a');this.sun=new B.DirectionalLight('sun',new V(.45,-1,.45),s);this.sun.position=new V(-7,13,-7);this.sun.intensity=.90;this.sun.diffuse=color('#fff6e8');this.fill=new B.HemisphericLight('bounce',new V(-1,.3,-1),s);this.fill.intensity=.2;this.fill.diffuse=color('#c4d8c2');
-  this.shadow=new B.ShadowGenerator(this.quality===1?1024:2048,this.sun);this.shadow.useBlurExponentialShadowMap=true;this.shadow.blurKernel=this.quality===1?12:24;this.shadow.normalBias=.012;this.shadow.bias=.0008;this.shadow.darkness=.23;this.sun.shadowMinZ=1;this.sun.shadowMaxZ=34;this.sun.autoUpdateExtends=true;
+  this.camera=new B.ArcRotateCamera('camera',-Math.PI/2-.13,.94,18,new V(0,1.05,0),s);this.camera.lowerBetaLimit=.4;this.camera.upperBetaLimit=1.42;this.camera.lowerRadiusLimit=9;this.camera.upperRadiusLimit=48;this.camera.wheelDeltaPercentage=.015;this.camera.pinchDeltaPercentage=.008;this.camera.panningSensibility=0;this.camera.inertia=.77;this.camera.attachControl(canvas,true);this.camera.inputs.attached.pointers.buttons=[0,1,2];this.camera.angularSensibilityX=350;this.camera.angularSensibilityY=420;this.camera.fov=.68;this.camera.minZ=.1;this.camera.maxZ=180;
+  this.hemi=new B.HemisphericLight('soft skylight',new V(.2,1,0),s);this.hemi.intensity=.27;this.hemi.diffuse=color('#fff5db');this.hemi.groundColor=color('#80946a');this.sun=new B.DirectionalLight('sun',new V(.45,-1,.45),s);this.sun.position=new V(-7,13,-7);this.sun.intensity=.90;this.sun.diffuse=color('#fff6e8');this.fill=new B.HemisphericLight('bounce',new V(-1,.3,-1),s);this.fill.intensity=.17;this.fill.diffuse=color('#bfdaff');
+  this.shadow=new B.ShadowGenerator(this.quality===1?1024:2048,this.sun);this.shadow.useBlurExponentialShadowMap=true;this.shadow.blurKernel=this.quality===1?12:24;this.shadow.normalBias=.007;this.shadow.bias=.00022;this.shadow.darkness=.23;this.sun.shadowMinZ=1;this.sun.shadowMaxZ=34;this.sun.autoUpdateExtends=true;
   this.mat=new B.StandardMaterial('soft botanical colors',s);this.mat.diffuseColor=B.Color3.White();this.mat.specularColor=new B.Color3(.025,.025,.025);this.mat.backFaceCulling=false;
   this.makeStage();this.makeVessel();this.makeEffects();this.rebuild(state);this.resize();if(root.VerdantGraphics)root.VerdantGraphics.configure(this,state.graphics);
   this.engine.onContextLostObservable?.add(()=>{this.contextLost=true;window.dispatchEvent?.(new Event('verdant:renderer-lost'));});this.engine.onContextRestoredObservable?.add(()=>{this.contextLost=false;this.renderDirty=true;window.dispatchEvent?.(new Event('verdant:renderer-restored'));});this.engine.onResizeObservable?.add(()=>{this.canvasCleared=true;});this.engine.runRenderLoop(()=>this.renderFrame());this.handleResize=()=>this.requestResize();window.addEventListener('resize',this.handleResize);if(window.ResizeObserver){this.layoutObserver=new window.ResizeObserver(this.handleResize);for(const node of document.querySelectorAll('.safe-viewport,.topbar,.world-heading,.kit,.vitals,.journal,.inspector,.desktop-rail,.scene-actions,.interaction-hint,.bottom-bar,.phone-context,.phone-dock'))this.layoutObserver.observe(node);}
@@ -103,12 +103,12 @@ class TerrariumWorld{
   this.floor.isVisible=false;
   this.base=B.MeshBuilder.CreateCylinder('stone display plinth',{height:.16,diameterTop:10.7,diameterBottom:10.8,tessellation:128},s);this.base.position.y=-1.4;this.base.material=this.material('limestone','#d1cfbb');this.base.isPickable=false;
   this.baseLip=B.MeshBuilder.CreateTorus('plinth bevel',{diameter:10.66,thickness:.045,tessellation:96},s);this.baseLip.position.y=-1.32;this.baseLip.material=this.material('plinth edge','#dad9c5');this.baseLip.isPickable=false;
-  const tex=new B.DynamicTexture('contact shadow texture',{width:256,height:256},s,false),ctx=tex.getContext(),grad=ctx.createRadialGradient(128,128,30,128,128,124);grad.addColorStop(0,'rgba(35,43,30,.23)');grad.addColorStop(.55,'rgba(35,43,30,.13)');grad.addColorStop(1,'rgba(35,43,30,0)');ctx.fillStyle=grad;ctx.fillRect(0,0,256,256);tex.hasAlpha=true;tex.update();
+  const tex=new B.DynamicTexture('contact shadow texture',{width:256,height:256},s,false),ctx=tex.getContext(),grad=ctx.createRadialGradient(128,128,30,128,128,124);grad.addColorStop(0,'rgba(22,34,21,.64)');grad.addColorStop(.66,'rgba(22,34,21,.46)');grad.addColorStop(.82,'rgba(22,34,21,.17)');grad.addColorStop(1,'rgba(35,43,30,0)');ctx.fillStyle=grad;ctx.fillRect(0,0,256,256);tex.hasAlpha=true;tex.update();
   // A circular surface and explicit texture alpha prevent a visible square
   // even on renderers that handle transparent ground textures differently.
-  this.contactShadow=B.MeshBuilder.CreateDisc('soft contact shadow',{radius:6.6,tessellation:96},s);this.contactShadow.rotation.x=Math.PI/2;const sh=this.material('soft shadow','#ffffff');sh.diffuseTexture=tex;sh.emissiveTexture=tex;sh.useAlphaFromDiffuseTexture=true;sh.transparencyMode=B.Material.MATERIAL_ALPHABLEND;sh.disableDepthWrite=true;sh.disableLighting=true;sh.emissiveColor=B.Color3.White();sh.alpha=.65;this.contactShadow.material=sh;this.contactShadow.isPickable=false;this.fitStage();
+  this.contactShadow=B.MeshBuilder.CreateDisc('soft contact shadow',{radius:6.6,tessellation:96},s);this.contactShadow.rotation.x=Math.PI/2;const sh=this.material('soft shadow','#ffffff');sh.diffuseTexture=tex;sh.emissiveTexture=tex;sh.useAlphaFromDiffuseTexture=true;sh.transparencyMode=B.Material.MATERIAL_ALPHABLEND;sh.disableDepthWrite=true;sh.disableLighting=true;sh.emissiveColor=B.Color3.White();sh.alpha=.86;sh.backFaceCulling=false;this.contactShadow.material=sh;this.contactShadow.isPickable=false;this.fitStage();
  }
- fitStage(){const spec=C.vesselSpec(this.state),bare=this.state.baseStyle==='none',dark=this.state.baseStyle==='slate';for(const mesh of[this.base,this.baseLip]){mesh.scaling.set(spec.x,1,spec.z);mesh.setEnabled(!bare);}this.base.material.diffuseColor=color(dark?'#4c5350':'#d1cfbb');this.baseLip.material.diffuseColor=color(dark?'#646c67':'#dad9c5');this.contactShadow.scaling.set(spec.x,spec.z,1);this.floor.position.y=bare?-1.32:-1.51;this.contactShadow.position.y=this.floor.position.y+.01;}
+ fitStage(){const spec=C.vesselSpec(this.state),bare=this.state.baseStyle==='none',dark=this.state.baseStyle==='slate';for(const mesh of[this.base,this.baseLip]){mesh.scaling.set(spec.x,1,spec.z);mesh.setEnabled(!bare);}this.base.material.diffuseColor=color(dark?'#4c5350':'#d1cfbb');this.baseLip.material.diffuseColor=color(dark?'#646c67':'#dad9c5');this.contactShadow.scaling.set(spec.x,spec.z,1);this.contactShadow.position.x=.2*spec.x;this.contactShadow.position.z=.14*spec.z;this.floor.position.y=bare?-1.32:-1.51;this.contactShadow.position.y=this.floor.position.y+.01;}
  makeVessel(){
   const s=this.scene,spec=C.vesselSpec(this.state),profile=spec.profile.map(([y,r])=>new V(r,y,0));for(const mesh of this.glassMeshes||[])mesh.dispose();this.glassMeshes=[];this.vesselKey=spec.shape+':'+spec.size;
   const glass=this.glassMaterial||(this.glassMaterial=root.VerdantGraphics?root.VerdantGraphics.glass(s):this.material('almost invisible glass','#d4e6d5',.065));glass.backFaceCulling=false;glass.disableDepthWrite=true;
@@ -120,11 +120,11 @@ class TerrariumWorld{
   const silhouette=this.vessel.clone('glass silhouette');silhouette.material=body;silhouette.isPickable=false;silhouette.renderingGroupId=2;this.glassMeshes.push(silhouette);
   const fog=this.condensationMaterial||(this.condensationMaterial=new B.StandardMaterial('condensation',s));if(!fog.diffuseTexture){fog.diffuseTexture=dropletTexture(s);fog.useAlphaFromDiffuseTexture=true;fog.diffuseColor=color('#f4f8f4');fog.emissiveColor=color('#c9d6cf').scale(.45);fog.specularColor=new B.Color3(.7,.75,.72);fog.specularPower=90;fog.backFaceCulling=false;fog.disableDepthWrite=true;}fog.alpha=this.condensationLevel||0;
   this.condensation=this.vessel.clone('condensation on glass');this.condensation.scaling.set(spec.x*.994,1,spec.z*.994);this.condensation.material=fog;this.condensation.isPickable=false;this.condensation.renderingGroupId=2;this.condensation.isVisible=fog.alpha>.015;this.glassMeshes.push(this.condensation);
-  const edge=this.glassEdgeMaterial||(this.glassEdgeMaterial=new B.StandardMaterial('polished glass edges',s));edge.diffuseColor=color('#e5efdf');edge.emissiveColor=color('#b3c6b1').scale(.22);edge.specularColor=B.Color3.White();edge.specularPower=96;edge.alpha=.60;edge.disableDepthWrite=true;
+  const edge=this.glassEdgeMaterial||(this.glassEdgeMaterial=new B.StandardMaterial('polished glass edges',s));edge.diffuseColor=color('#e5efdf');edge.emissiveColor=color('#b3c6b1').scale(.22);edge.specularColor=B.Color3.White();edge.specularPower=96;edge.alpha=.78;edge.disableDepthWrite=true;
   for(const [y,r,t]of[[spec.top,C.vesselRadius(spec.top,this.state),.045],[-1.28,C.vesselRadius(-1.28,this.state),.045],[spec.top-.035,C.vesselRadius(spec.top-.035,this.state),.022]]){const rim=B.MeshBuilder.CreateTorus('glass rim',{diameter:r*2,thickness:t,tessellation:128},s);rim.position.y=y;rim.scaling.set(spec.x,1,spec.z);rim.material=edge;rim.isPickable=false;rim.renderingGroupId=2;this.glassMeshes.push(rim);}
   const radius=C.vesselRadius(spec.top,this.state),lip=B.MeshBuilder.CreateLathe('glass opening thickness',{shape:[new V(radius-.035,spec.top-.09,0),new V(radius-.035,spec.top,0),new V(radius,spec.top,0)],tessellation:112,cap:B.Mesh.NO_CAP,sideOrientation:B.Mesh.DOUBLESIDE},s);lip.scaling.set(spec.x,1,spec.z);lip.material=glass;lip.isPickable=false;lip.renderingGroupId=2;this.glassMeshes.push(lip);
-  const highlight=this.glassHighlightMaterial||(this.glassHighlightMaterial=this.material('reflected window','#ffffff',.15));highlight.disableLighting=true;highlight.emissiveColor=color('#ffffff');highlight.backFaceCulling=false;highlight.disableDepthWrite=true;
-  for(const [angle,width,a0,a1]of[[-2.78,.013,.18,.84],[-.43,.018,.34,.92],[-2.83,.025,.52,.76],[-.39,.009,.16,.30]]){const paths=[[],[]];for(let j=0;j<=20;j++){const y=-1.3+(spec.top+1.3)*(a0+(a1-a0)*j/20),R=C.vesselRadius(y,this.state)+.008;let fade=Math.sin(j/20*Math.PI)**.35;for(let k=0;k<2;k++){const a=angle+(k?1:-1)*width*fade;paths[k].push(new V(Math.cos(a)*R*spec.x,y,Math.sin(a)*R*spec.z));}}const strip=B.MeshBuilder.CreateRibbon('soft glass reflection',{pathArray:paths,sideOrientation:B.Mesh.FRONTSIDE},s);strip.material=highlight;strip.isPickable=false;strip.renderingGroupId=2;this.glassMeshes.push(strip);}
+  const highlight=this.glassHighlightMaterial||(this.glassHighlightMaterial=this.material('reflected window','#ffffff',.29));highlight.disableLighting=true;highlight.emissiveColor=color('#ffffff');highlight.backFaceCulling=false;highlight.disableDepthWrite=true;
+  for(const [angle,width,a0,a1]of[[-2.89,.018,.23,.85],[-.40,.026,.34,.92],[-2.80,.045,.56,.80],[-.49,.009,.40,.82]]){const paths=[[],[]];for(let j=0;j<=20;j++){const y=-1.3+(spec.top+1.3)*(a0+(a1-a0)*j/20),R=C.vesselRadius(y,this.state)+.008;let fade=Math.sin(j/20*Math.PI)**.35;for(let k=0;k<2;k++){const a=angle+(k?1:-1)*width*fade;paths[k].push(new V(Math.cos(a)*R*spec.x,y,Math.sin(a)*R*spec.z));}}const strip=B.MeshBuilder.CreateRibbon('soft glass reflection',{pathArray:paths,sideOrientation:B.Mesh.FRONTSIDE},s);strip.material=highlight;strip.isPickable=false;strip.renderingGroupId=2;this.glassMeshes.push(strip);}
  }
  setGlassVisible(visible){this.renderDirty=true;for(const mesh of this.glassMeshes)mesh.setEnabled(visible!==false);}
  makeEffects(){
@@ -143,7 +143,20 @@ class TerrariumWorld{
  refreshDetail(){for(const v of [...this.visuals.values()]){const detail=this.qualityFor(v.entity,v.detail);if(detail===v.detail)continue;const growth=v.displayGrowth;this.disposeVisual(v);const next=this.addEntity(v.entity,detail);if(!next)continue;next.displayGrowth=growth;if(C.ELEMENTS[next.entity.type].category==='plants')this.updatePlant(next);}this.refreshReflectionList();this.renderDirty=true;}
 
  rebuild(state){
+  this.raining=0;this.contactKey=null;this.growthView=null;
+  for(const drop of this.rain){drop.isVisible=false;drop.fallSpeed=undefined;}
   this.renderDirty=true;this.surfaceSerial=(this.surfaceSerial||0)+1;this.state=state;const vessel=C.vesselSpec(state),vesselChanged=this.vesselKey!==vessel.shape+':'+vessel.size;if(vesselChanged)this.makeVessel();this.fitStage();this.navigationBounds=new Map();this.showBrush(null);this.focus.isVisible=false;this.selectedId=null;const wasCloseup=this.closeup;this.closeup=false;this.closeupId=null;this.closeupBounds=null;for(const m of this.readyMarkers.values())m.dispose();this.readyMarkers.clear();for(const v of this.visuals.values())this.disposeVisual(v);this.visuals.clear();this.animals=[];if(this.groundDetails){this.groundDetails.mesh.material.dispose();this.groundDetails.mesh.dispose();this.groundDetails=null;}if(this.terrain)this.terrain.dispose();if(this.skirt)this.skirt.dispose();if(this.water)this.water.dispose();if(this.layers)for(const m of this.layers){const material=m.material;m.dispose();if(material!==this.mat&&!material?.metadata?.retained)material?.dispose();}this.layers=[];this.shadow.getShadowMap().renderList=[];this.buildTerrain();this.buildWater();for(const e of state.entities)this.addEntity(e);C.setAnimalPositions(state,this.animals.map(v=>({id:v.entity.id,x:v.root.position.x,y:v.root.position.y,z:v.root.position.z})));this.setGlassVisible(state.glassVisible);this.groundDetails=root.VerdantBotany?.groundScatter(this.scene,state);this.lastTerrainRevision=state.terrainRevision;this.lastTerrainRefresh=this.time;this.lastSoil=state.soil;this.lastWaterTint=state.water;this.lastSoilTint=state.moisture;this.lastSeason=C.season(state).name;this.updateClimate(true);this.refreshReflectionList();if(root.VerdantGraphics&&this.graphicsMode&&this.graphicsMode!==state.graphics)root.VerdantGraphics.configure(this,state.graphics);if(vesselChanged){this.resize();this.resetCamera();}else if(wasCloseup)this.resetCamera();
+ }
+ // Keep the root and full bloom in frame without zooming as the seedling grows.
+ frameSeedling(e){
+  this.growthView=e;
+  const camera=this.camera,aspect=this.engine.getAspectRatio(camera);
+  this.setGlassVisible(false);
+  camera.setTarget(new V(e.x,C.heightAt(e.x,e.z,this.state)+.35,e.z),false,false,true);
+  camera.lowerRadiusLimit=.7;
+  camera.beta=.74;
+  camera.radius=2.35/Math.min(1,aspect);
+  this.renderDirty=true;
  }
  buildTerrain(){
   const s=this.state,spec=C.vesselSpec(s),biome=C.BIOMES[s.biome],positions=[],uvs=[];for(let i=0;i<s.heights.length;i++){const p=C.vertexPoint(i,s);positions.push(p.x,s.heights[i],p.z);uvs.push(.5+p.x/10,.5+p.z/10);}
@@ -176,12 +189,37 @@ class TerrariumWorld{
   for(let j=0;j<45;j++)grain(filterTop+.02,-.45,.014,.032,[2.1,.55,.9],look.bark,.2,5,2,.25,.8);
   const grains=g.mesh('gravel and mineral grains',this.scene,this.mat);grains.scaling.set(spec.x,1,spec.z);this.layers.push(grains);
  }
- terrainColors(p,rebuild=false){
-  const s=this.state,colors=[];if(rebuild||!this.terrainTones||this.terrainTones.length!==p.length/3*2){const tones=this.terrainTones=new Float64Array(p.length/3*2),n=C.hash(s.seed);for(let i=0;i<p.length;i+=3){const x=p[i],z=p[i+2],slope=Math.abs(C.heightAt(x+.12,z,s)-C.heightAt(x-.12,z,s))+Math.abs(C.heightAt(x,z+.12,s)-C.heightAt(x,z-.12,s));tones[i/3*2]=.93+C.noise(x*.7,z*.7,n+458)*.15;tones[i/3*2+1]=C.clamp(slope*.7,0,.12);}}
-  for(let i=0;i<p.length;i+=3){const wet=s.soil?.[i/3]??s.moisture,mineral=this.terrainTones[i/3*2+1];let shade=this.terrainTones[i/3*2]-Math.max(0,wet-.5)*.24;if(p[i+1]<s.water+.05)shade*=.76;colors.push(shade*(1+mineral),shade*(1-mineral*.18),shade*(1-mineral*.55),1);}return colors;
+ // Cache local occlusion separately from the wetness tint. Low objects
+ // shelter the soil from diffuse skylight even on an overcast day.
+ contactLight(p){
+  const entities=this.state.entities.filter(e=>!C.ELEMENTS[e.type].creature);
+  const key=entities.map(e=>[e.id,e.type,e.x,e.z,e.rotation,e.scale,Math.round(e.growth*8)].join('/')).join('|');
+  if(this.contactKey===key)return this.contactData;
+  this.contactKey=key;
+  const field=this.contactData=new Float32Array(p.length/3).fill(1);
+  const radii={fern:.86,moss:.71,clover:.64,tree:.58,rock:.84,log:.30,flower:.59,cactus:.46,mushroom:.52};
+  for(const e of entities){
+    const scale=e.scale*(C.ELEMENTS[e.type].decoration?1:e.growth),radius=(radii[e.type]||.57)*scale;
+    const log=e.type==='log',cos=Math.cos(e.rotation),sin=Math.sin(e.rotation),bounds=log?scale:radius;
+    for(let i=0;i<p.length;i+=3){
+      let x=p[i]-e.x,z=p[i+2]-e.z;
+      if(Math.abs(x)>bounds||Math.abs(z)>bounds)continue;
+      if(log){const along=C.clamp(x*cos-z*sin,-.7*scale,.7*scale);x-=along*cos;z+=along*sin;}
+      const f=1-(x*x+z*z)/(radius*radius);
+      if(f>0)field[i/3]*=1-.67*f*f;
+    }
+  }
+  return field;
  }
- soilSurfaceData(positions){const normals=this.terrain?.getVerticesData(B.VertexBuffer.NormalKind)||[],values=[];for(let i=0;i<positions.length;i+=3){const wet=this.state.soil?.[i/3]??this.state.moisture,slope=Math.hypot(normals[i]||0,normals[i+2]||0),shore=this.state.water>0?Math.exp(-Math.abs(positions[i+1]-this.state.water)*20):0;values.push(wet,slope,shore,0);}return values;}
- refreshTerrainTint(){this.renderDirty=true;this.terrain.updateVerticesData('verdantSoil',this.soilSurfaceData(this.terrainPositions));this.terrain.updateVerticesData(B.VertexBuffer.ColorKind,this.terrainColors(this.terrainPositions));this.lastTerrainRefresh=this.time;this.lastSoil=this.state.soil;this.lastWaterTint=this.state.water;this.lastSoilTint=this.state.moisture;this.lastSeason=C.season(this.state).name;}
+ terrainColors(p,rebuild=false){
+  const contacts=this.contactLight(p);
+  const s=this.state,colors=[];if(rebuild||!this.terrainTones||this.terrainTones.length!==p.length/3*2){const tones=this.terrainTones=new Float64Array(p.length/3*2),n=C.hash(s.seed);for(let i=0;i<p.length;i+=3){const x=p[i],z=p[i+2],slope=Math.abs(C.heightAt(x+.12,z,s)-C.heightAt(x-.12,z,s))+Math.abs(C.heightAt(x,z+.12,s)-C.heightAt(x,z-.12,s));tones[i/3*2]=.93+C.noise(x*.7,z*.7,n+458)*.15;tones[i/3*2+1]=C.clamp(slope*.7,0,.12);}}
+  for(let i=0;i<p.length;i+=3){const wet=s.soil?.[i/3]??s.moisture,mineral=this.terrainTones[i/3*2+1];let shade=this.terrainTones[i/3*2]-Math.max(0,wet-.5)*.24;shade*=contacts[i/3];if(p[i+1]<s.water+.05)shade*=.76;colors.push(shade*(1+mineral),shade*(1-mineral*.18),shade*(1-mineral*.55),1);}return colors;
+ }
+ soilSurfaceData(positions){const normals=this.terrain?.getVerticesData(B.VertexBuffer.NormalKind)||[],values=[];for(let i=0;i<positions.length;i+=3){const wet=this.state.soil?.[i/3]??this.state.moisture,slope=Math.hypot(normals[i]||0,normals[i+2]||0),shore=this.state.water>0?Math.exp(-Math.abs(positions[i+1]-this.state.water)*20):0;const h=positions[i+1],x=positions[i],z=positions[i+2],s=this.state;
+    const cover=s.biome==='desert'||h<s.water?0:C.clamp((wet-.48)*2.4)*(1-C.clamp(slope*.97))*(.40+C.noise(x*1.23,z*1.23,71)*.72);
+    values.push(wet,slope,shore,cover);}return values;}
+ refreshTerrainTint(){this.contactDirty=false;this.renderDirty=true;this.terrain.updateVerticesData('verdantSoil',this.soilSurfaceData(this.terrainPositions));this.terrain.updateVerticesData(B.VertexBuffer.ColorKind,this.terrainColors(this.terrainPositions));this.lastTerrainRefresh=this.time;this.lastSoil=this.state.soil;this.lastWaterTint=this.state.water;this.lastSoilTint=this.state.moisture;this.lastSeason=C.season(this.state).name;}
 
  buildSkirt(){
   const g=new Geometry,s=this.state,spec=C.vesselSpec(s),n=C.GRID_SEGMENTS,start=1+(C.GRID_RINGS-1)*n,uvs=[];
@@ -208,13 +246,54 @@ class TerrariumWorld{
 
  buildWater(){
   B.Effect.ShadersStore.terrariumWaterVertexShader='precision highp float; attribute vec3 position; uniform mat4 worldViewProjection; uniform mat4 world; varying vec3 vWorld; void main(){vWorld=(world*vec4(position,1.)).xyz; gl_Position=worldViewProjection*vec4(position,1.);}';
-  B.Effect.ShadersStore.terrariumWaterFragmentShader=`precision highp float; varying vec3 vWorld; uniform mat4 reflectionViewProjection; uniform sampler2D pondReflection; uniform float reflectionEnabled; uniform float time; uniform float brightness; uniform float waterLevel; uniform float outputGamma; uniform vec3 cameraPosition; uniform vec2 terrainSpan; uniform sampler2D terrainHeights;
-void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrainSpan+.5);float floorY=(heightSample.r*65280.+heightSample.g*255.)/65535.*3.2;float depth=max(0.,waterLevel-floorY);vec3 n=normalize(vec3(cos(p.x*6.+time*.45)*.014+cos(p.y*9.-time*.25)*.006,1.,sin(p.y*7.-time*.35)*.013));vec3 view=normalize(cameraPosition-vWorld);float f=.020+.98*pow(1.-max(0.,dot(view,n)),5.);vec3 reflected=reflect(-view,n);vec3 sky=mix(vec3(.20,.25,.21),vec3(.68,.73,.71),clamp(reflected.y*.65+.35,0.,1.));vec3 transmitted=mix(vec3(.29,.32,.24),vec3(.12,.20,.16),1.-exp(-depth*.95));vec3 halfVector=normalize(view+normalize(vec3(-.4,1.,-.25)));float sparkle=pow(max(0.,dot(n,halfVector)),180.)*.38;vec4 reflectionClip=reflectionViewProjection*vec4(vWorld,1.);vec2 reflectionUV=reflectionClip.xy/max(.0001,reflectionClip.w)*vec2(.5,-.5)+.5;vec3 sceneReflection=texture2D(pondReflection,clamp(reflectionUV,vec2(0.),vec2(1.))).rgb;sky=mix(sky,sceneReflection,reflectionEnabled*.78);vec3 c=mix(transmitted,sky,f)+sparkle;float alpha=clamp(.065+(1.-exp(-depth*1.5))*.36+f*.55,.065,.80);vec3 linearColor=max(vec3(0.),c*brightness);gl_FragColor=vec4(mix(linearColor,pow(linearColor,vec3(1./2.2)),outputGamma),alpha);}`;
-  if(!this.waterMaterial)this.waterMaterial=new B.ShaderMaterial('clear depth tinted pond',this.scene,{vertex:'terrariumWater',fragment:'terrariumWater'},{attributes:['position'],uniforms:['worldViewProjection','world','time','brightness','cameraPosition','waterLevel','outputGamma','terrainSpan','reflectionViewProjection','reflectionEnabled'],samplers:['terrainHeights','pondReflection'],needAlphaBlending:true});if(!this.emptyReflection){this.emptyReflection=B.RawTexture.CreateRGBATexture(new Uint8Array([128,148,132,255]),1,1,this.scene);this.emptyReflection.gammaSpace=false;}this.waterMaterial.setTexture('pondReflection',this.pondReflection||this.emptyReflection);this.waterMaterial.setFloat('reflectionEnabled',this.pondReflection?1:0);this.waterMaterial.setMatrix('reflectionViewProjection',this.reflectionMatrix||B.Matrix.Identity());this.waterMaterial.backFaceCulling=false;this.waterMaterial.disableDepthWrite=true;this.waterMaterial.setFloat('outputGamma',this.scene.imageProcessingConfiguration.applyByPostProcess?0:1);this.waterMaterial.setFloat('time',0);this.waterMaterial.setFloat('brightness',1);this.waterMaterial.setFloat('waterLevel',this.state.water);this.updateWaterBed();
+  B.Effect.ShadersStore.terrariumWaterFragmentShader=`precision highp float;
+varying vec3 vWorld;
+uniform mat4 reflectionViewProjection;
+uniform sampler2D pondReflection,terrainHeights;
+uniform float reflectionEnabled,time,brightness,waterLevel,outputGamma;
+uniform vec3 cameraPosition,lightDirection,impacts[6];
+uniform vec2 terrainSpan;
+void main(){
+  vec2 p=vWorld.xz;
+  vec4 heightSample=texture2D(terrainHeights,(p/terrainSpan)*(95./96.)+.5);
+  float floorY=(heightSample.r*65280.+heightSample.g*255.)/65535.*3.2;
+  float depth=max(0.,waterLevel-floorY);
+  vec2 slope=vec2(cos(p.x*6.+time*.45)*.023+cos(p.y*9.-time*.25)*.014,sin(p.y*7.-time*.35)*.025);
+  float crest=0.;
+  for(int i=0;i<6;i++){
+    float age=impacts[i].z;
+    vec2 radial=p-impacts[i].xy;
+    float r=length(radial),wave=r-age*.78;
+    float amplitude=exp(-wave*wave*165.)*max(0.,1.-age);
+    slope+=radial/max(.01,r)*sin(wave*57.)*amplitude*.24;
+    crest+=max(0.,cos(wave*57.))*amplitude;
+  }
+  vec3 n=normalize(vec3(slope.x,1.,slope.y));
+  vec3 view=normalize(cameraPosition-vWorld);
+  float cosine=max(0.,dot(view,n));
+  float f=.020+.98*pow(1.-cosine,5.);
+  vec3 reflected=reflect(-view,n);
+  vec3 sky=mix(vec3(.28,.42,.40),vec3(.84,1.04,1.18),smoothstep(.1,.86,reflected.y));
+  vec4 clip=reflectionViewProjection*vec4(vWorld,1.);
+  vec2 uv=clip.xy/max(.0001,clip.w)*vec2(.5,-.5)+.5+slope*.04;
+  sky=mix(sky,texture2D(pondReflection,clamp(uv,vec2(0.),vec2(1.))).rgb,reflectionEnabled*.78);
+  float path=depth/max(.48,cosine);
+  float extinction=1.-exp(-path*3.4);
+  vec3 scatter=mix(vec3(.19,.42,.36),vec3(.024,.17,.19),extinction);
+  float spec=pow(max(0.,dot(n,normalize(view+lightDirection))),140.)*1.7;
+  float opacity=clamp(.12+extinction*.72+f*.38,.10,.94);
+  vec3 c=mix(scatter,sky,f/opacity)+vec3(spec+crest*.5);
+  vec3 linearColor=max(vec3(0.),c*brightness);
+  gl_FragColor=vec4(mix(linearColor,pow(linearColor,vec3(1./2.2)),outputGamma),opacity);
+}`;
+  this.rippleData=new Float32Array(18);
+  for(let i=2;i<18;i+=3)this.rippleData[i]=1;
+  this.rippleIndex=0;
+  if(!this.waterMaterial)this.waterMaterial=new B.ShaderMaterial('clear depth tinted pond',this.scene,{vertex:'terrariumWater',fragment:'terrariumWater'},{attributes:['position'],uniforms:['worldViewProjection','world','time','brightness','cameraPosition','waterLevel','outputGamma','terrainSpan','reflectionViewProjection','reflectionEnabled','impacts','lightDirection'],samplers:['terrainHeights','pondReflection'],needAlphaBlending:true});if(!this.emptyReflection){this.emptyReflection=B.RawTexture.CreateRGBATexture(new Uint8Array([128,148,132,255]),1,1,this.scene);this.emptyReflection.gammaSpace=false;}this.waterMaterial.setTexture('pondReflection',this.pondReflection||this.emptyReflection);this.waterMaterial.setFloat('reflectionEnabled',this.pondReflection?1:0);this.waterMaterial.setMatrix('reflectionViewProjection',this.reflectionMatrix||B.Matrix.Identity());this.waterMaterial.backFaceCulling=false;this.waterMaterial.disableDepthWrite=true;this.waterMaterial.setFloat('outputGamma',this.scene.imageProcessingConfiguration.applyByPostProcess?0:1);this.waterMaterial.setFloat('time',0);this.waterMaterial.setArray3('impacts',this.rippleData);this.waterMaterial.setVector3('lightDirection',this.sun.direction.scale(-1));this.waterMaterial.setFloat('brightness',1);this.waterMaterial.setFloat('waterLevel',this.state.water);this.updateWaterBed();
   this.water=B.MeshBuilder.CreateDisc('pond surface',{radius:C.RADIUS-.025,tessellation:128},this.scene);this.water.rotation.x=Math.PI/2;this.water.position.y=this.state.water;const spec=C.vesselSpec(this.state);this.water.scaling.set(spec.x,spec.z,1);this.water.material=this.waterMaterial;this.water.isPickable=false;this.water.renderingGroupId=1;
  }
  updateWaterBed(bounds=null){const spec=C.vesselSpec(this.state),size=96,data=this.waterHeightData||(this.waterHeightData=new Uint8Array(size*size*4)),spanX=10.08*spec.x,spanZ=10.08*spec.z,minX=bounds?C.clamp(Math.floor((bounds.minX/spanX+.5)*(size-1))-1,0,size-1):0,maxX=bounds?C.clamp(Math.ceil((bounds.maxX/spanX+.5)*(size-1))+1,0,size-1):size-1,minZ=bounds?C.clamp(Math.floor((bounds.minZ/spanZ+.5)*(size-1))-1,0,size-1):0,maxZ=bounds?C.clamp(Math.ceil((bounds.maxZ/spanZ+.5)*(size-1))+1,0,size-1):size-1;for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){const h=C.clamp(C.heightAt((x/(size-1)-.5)*10.08*spec.x,(z/(size-1)-.5)*10.08*spec.z,this.state)/3.2),packed=Math.round(h*65535),i=(z*size+x)*4;data[i]=packed>>8;data[i+1]=packed&255;data[i+3]=255;}if(!this.waterHeightTexture){this.waterHeightTexture=B.RawTexture.CreateRGBATexture(data,size,size,this.scene,false,false,B.Texture.BILINEAR_SAMPLINGMODE);this.waterHeightTexture.gammaSpace=false;this.waterHeightTexture.wrapU=this.waterHeightTexture.wrapV=B.Texture.CLAMP_ADDRESSMODE;}else this.waterHeightTexture.update(data);this.waterMaterial?.setTexture('terrainHeights',this.waterHeightTexture);this.waterMaterial?.setVector2('terrainSpan',new B.Vector2(10.08*spec.x,10.08*spec.z));}
- addEntity(e,detail=null){const def=C.ELEMENTS[e.type];if(def.creature)return C.WILDLIFE_ENABLED?this.makeCreature(e):null;detail=detail||this.qualityFor(e);const source=this.template(e.type,e.variant,detail),unique=source.metadata?.roots?.length||['moss','succulent'].includes(e.type)||e.type==='tree'&&((e.pruning??1)<1||e.branchPruning?.some(n=>n<1)),mesh=unique?source.clone(e.type+'-'+e.id):source.createInstance(e.type+'-'+e.id);if(unique)mesh.makeGeometryUnique();mesh.isVisible=true;mesh.isPickable=true;mesh.position=new V(e.x,C.heightAt(e.x,e.z,this.state),e.z);mesh.rotation.y=e.rotation;mesh.metadata={entityId:e.id};this.shadow.addShadowCaster(mesh);const v={root:mesh,entity:e,source,detail,localTerrainRevision:this.state.terrainRevision,baseRotation:e.rotation};this.visuals.set(e.id,v);if(def.category==='plants')this.updatePlant(v);else this.fitDecoration(v);this.renderDirty=true;return v;}
+ addEntity(e,detail=null){const def=C.ELEMENTS[e.type];if(def.creature)return C.WILDLIFE_ENABLED?this.makeCreature(e):null;detail=detail||this.qualityFor(e);const source=this.template(e.type,e.variant,detail),unique=source.metadata?.roots?.length||['moss','succulent'].includes(e.type)||e.type==='tree'&&((e.pruning??1)<1||e.branchPruning?.some(n=>n<1)),mesh=unique?source.clone(e.type+'-'+e.id):source.createInstance(e.type+'-'+e.id);if(unique)mesh.makeGeometryUnique();mesh.isVisible=true;mesh.isPickable=true;mesh.position=new V(e.x,C.heightAt(e.x,e.z,this.state),e.z);mesh.rotation.y=e.rotation;mesh.metadata={entityId:e.id};this.shadow.addShadowCaster(mesh);const v={root:mesh,entity:e,source,detail,localTerrainRevision:this.state.terrainRevision,baseRotation:e.rotation};this.contactDirty=true;this.visuals.set(e.id,v);if(def.category==='plants')this.updatePlant(v);else this.fitDecoration(v);this.renderDirty=true;return v;}
 
  updatePlant(v,growth=v.displayGrowth??v.entity.growth){
   const e=v.entity,source=v.source||this.template(e.type,e.variant);source.plantEnvelope??=plantEnvelope(source.getVerticesData(B.VertexBuffer.PositionKind));
@@ -284,32 +363,93 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
   const body=g.mesh('little '+e.type,this.scene,m);body.parent=rootNode;if(['snail','ladybug'].includes(e.type))this.shadow.addShadowCaster(body);rootNode.position.set(e.x,1.5,e.z);rootNode.scaling.setAll((e.type==='snail'?.95:1.15)*e.scale);const v={root:rootNode,entity:e,wings,parts:{wings},phase:e.phase,time:e.phase,baseX:e.x,baseZ:e.z};root.VerdantCreatures.reset(v,this.state,this);for(const mesh of rootNode.getChildMeshes()){mesh.isPickable=true;mesh.metadata={entityId:e.id};}v.lantern=rootNode.getChildMeshes().find(m=>m.name==='firefly lantern');this.visuals.set(e.id,v);this.animals.push(v);return v;
  }
  disposeVisual(v){for(const mesh of v.root.getChildMeshes())this.shadow.removeShadowCaster(mesh);if(v.root instanceof B.AbstractMesh)this.shadow.removeShadowCaster(v.root);for(const child of v.root.getChildMeshes())if(child.material?.name.startsWith('firefly light'))child.material.dispose();v.root.dispose(false);}
- removeEntity(id){const marker=this.readyMarkers.get(id);if(marker){marker.dispose();this.readyMarkers.delete(id);}if(this.selectedId===id){this.selectedId=null;this.focus.isVisible=false;}const v=this.visuals.get(id);if(v){this.disposeVisual(v);this.visuals.delete(id);this.animals=this.animals.filter(a=>a!==v);}}
+ removeEntity(id){this.contactDirty=true;const marker=this.readyMarkers.get(id);if(marker){marker.dispose();this.readyMarkers.delete(id);}if(this.selectedId===id){this.selectedId=null;this.focus.isVisible=false;}const v=this.visuals.get(id);if(v){this.disposeVisual(v);this.visuals.delete(id);this.animals=this.animals.filter(a=>a!==v);}}
  animate(){
   if(this.animals.length){this.navigationFrame=(this.navigationFrame||0)+1;this.navigationBounds.clear();}
   const t=this.time,s=this.state,spec=C.vesselSpec(s),weather=C.weatherAt(s),active=!s.paused&&!(s.careMode==='pet'&&!s.careState.alive),reduced=this.reducedMotion();this.motionReduced=reduced;this.scene.metadata??={};this.scene.metadata.verdantMotion={time:t,wind:reduced?0:(active?Math.min(1,.4+weather.wind*.4):0)+(this.gust||0)*1.8};if(Math.abs((this.detailCameraRadius||0)-this.camera.radius)>.6){this.detailCameraRadius=this.camera.radius;this.refreshDetail();}
   // Babylon's delta spans one screen refresh. Battery mode draws every other
   // refresh, so motion advances by the time since the last draw instead.
-  const delta=Math.min(this.frameDelta??this.engine.getDeltaTime()/1000,.06),effectDelta=Math.min(this.frameDelta??this.engine.getDeltaTime()/1000,.1);this.waterMaterial.setFloat('outputGamma',this.scene.imageProcessingConfiguration.applyByPostProcess?0:1);this.waterMaterial.setFloat('time',reduced?0:t);this.waterMaterial.setVector3('cameraPosition',this.camera.position);this.waterMaterial.setFloat('brightness',(1-this.night*.55)*(1-weather.rain*.12));this.waterMaterial.setFloat('waterLevel',s.water);if(this.pondReflection){this.pondReflection.mirrorPlane.d=s.water;this.waterMaterial.setMatrix('reflectionViewProjection',this.reflectionMatrix||B.Matrix.Identity());}this.water.position.y=s.water;
+  const delta=Math.min(this.frameDelta??this.engine.getDeltaTime()/1000,.06),effectDelta=Math.min(this.frameDelta??this.engine.getDeltaTime()/1000,.1);this.waterMaterial.setFloat('outputGamma',this.scene.imageProcessingConfiguration.applyByPostProcess?0:1);this.waveTime=(this.waveTime||0)+(active&&!reduced?effectDelta:0);this.waterMaterial.setFloat('time',reduced?0:this.waveTime);this.waterMaterial.setVector3('cameraPosition',this.camera.position);this.waterMaterial.setFloat('brightness',(1-this.night*.78)*(.55+s.sun*.72)*weather.light);this.waterMaterial.setFloat('waterLevel',s.water);if(this.pondReflection){this.pondReflection.mirrorPlane.d=s.water;this.waterMaterial.setMatrix('reflectionViewProjection',this.reflectionMatrix||B.Matrix.Identity());}this.water.position.y=s.water;
   if(active)this.animTime=(this.animTime||0)+Math.min(this.frameDelta??this.engine.getDeltaTime()/1000,.05)*Math.sqrt(s.speed);const at=this.animTime||0;
   if(this.lastTerrainRevision!==s.terrainRevision)this.refreshTerrain();
+  if(this.slowOrbit&&!reduced)this.camera.alpha+=delta*.055;
   this.animateCare(delta,reduced);
   for(const e of s.entities){const def=C.ELEMENTS[e.type];if(def.category==='plants'){const v=this.visuals.get(e.id);if(!v)continue;v.displayGrowth=(v.displayGrowth??e.growth)+(e.growth-(v.displayGrowth??e.growth))*Math.min(1,delta*(v.emerging?2.4:10));if(v.emerging&&Math.abs(e.growth-v.displayGrowth)<.01)v.emerging=false;v.root.rotation.z=0;this.updatePlant(v);}}
   for(const v of this.animals)root.VerdantCreatures.animate(v,delta,s,this);
   if(this.animals.length)C.setAnimalPositions(s,this.animals.map(v=>({id:v.entity.id,x:v.root.position.x,y:v.root.position.y,z:v.root.position.z})));
 
-  if(!reduced&&(this.raining>0||weather.rain>.25)){this.raining=Math.max(0,this.raining-effectDelta);for(let j=0;j<this.rain.length;j++){const drop=this.rain[j];if(!drop.isVisible){const a=Math.random()*TAU,r=Math.sqrt(Math.random())*4.7;drop.position.set(Math.cos(a)*r*spec.x,2+Math.random()*(spec.top-1),Math.sin(a)*r*spec.z);drop.isVisible=true;}drop.position.y-=5.1*effectDelta;drop.position.x+=weather.wind*.36*effectDelta;if(!C.insideFootprint(drop.position.x,drop.position.z,s,.12)){const inward=Math.exp(-3.7*effectDelta);drop.position.x*=inward;drop.position.z*=inward;};if(drop.position.y<Math.max(C.heightAt(drop.position.x,drop.position.z,s),s.water)){drop.position.y=spec.top+.15+Math.random()*.6;}}}else for(const d of this.rain)d.isVisible=false;
+  this.animateRain(effectDelta,weather,spec,active,reduced);
   for(const e of s.entities){if(this.selectedId===e.id&&C.isReady(e)&&!(s.careMode==='pet'&&!s.careState.alive)){let marker=this.readyMarkers.get(e.id);if(!marker){marker=this.readySource.createInstance('seeds ready '+e.id);marker.isVisible=true;marker.isPickable=false;this.readyMarkers.set(e.id,marker);}marker.isVisible=this.selectedId===e.id&&!(document.body.classList.contains?.('ui-hidden')||false);marker.position.set(e.x,C.heightAt(e.x,e.z,s)+.05,e.z);marker.scaling.setAll(.80+(reduced?0:Math.sin(t*1.7+e.phase)*.08));}else if(this.readyMarkers.has(e.id)){this.readyMarkers.get(e.id).dispose();this.readyMarkers.delete(e.id);}}
   if(this.selectedId){const e=s.entities.find(e=>e.id===this.selectedId),v=this.visuals.get(this.selectedId);if(e&&v){this.focus.isVisible=!(document.body.classList.contains?.('ui-hidden')||false);this.focus.position.set(v.root.position.x,C.heightAt(v.root.position.x,v.root.position.z,s)+.055,v.root.position.z);}else this.focus.isVisible=false;}
-  if(t-(this.lastTerrainRefresh||0)>.6&&(this.lastSoil!==s.soil||this.lastWaterTint!==s.water||this.lastSeason!==C.season(s).name))this.refreshTerrainTint();
+  if(this.contactDirty||t-(this.lastTerrainRefresh||0)>.6&&(this.lastSoil!==s.soil||this.lastWaterTint!==s.water||this.lastSeason!==C.season(s).name))this.refreshTerrainTint();
   if(this.closeupId){const v=this.visuals.get(this.closeupId);if(v&&C.ELEMENTS[v.entity.type].creature)this.camera.setTarget(v.root.position.add(this.closeupOffset),false,false,true);else if(v){v.root.computeWorldMatrix(true);const box=v.root.getBoundingInfo().boundingBox,size=box.extendSizeWorld.length()*2,old=this.closeupBounds;if(!old||V.Distance(box.centerWorld,old.center)>.025||Math.abs(size/Math.max(.001,old.size)-1)>.04)this.lookCloser(this.closeupId,true);}}
   if(this.brush.isVisible&&!reduced)this.brush.rotation.y=t*.15;this.updateClimate();
  }
+ animateRain(dt,weather,spec,active,reduced){
+  const s=this.state,shower=this.raining>0;
+  this.raining=Math.max(0,this.raining-dt);
+  const amount=reduced?0:shower?1:active?weather.rain:0;
+  for(let i=2;i<this.rippleData.length;i+=3){
+    this.rippleData[i]=reduced?1:Math.min(1,this.rippleData[i]+dt);
+  }
+  for(let j=0;j<this.rain.length;j++){
+    const drop=this.rain[j];
+    if(reduced||!active&&!shower){drop.isVisible=false;continue;}
+    if(!drop.isVisible){
+      if(j>=amount*this.rain.length)continue;
+      const angle=Math.random()*TAU,r=Math.sqrt(Math.random())*Math.min(4.72,C.vesselRadius(spec.top,s)-.14);
+      drop.position.set(Math.cos(angle)*r*spec.x,spec.top+.1+Math.random()*1.15,Math.sin(angle)*r*spec.z);
+      drop.fallSpeed=1.4+Math.random()*2.2;
+      drop.isVisible=true;
+    }
+    // Exact integral of acceleration under linear drag. Resolve the tip
+    // against whichever surface it reaches first, including a raised bank.
+    // Drops arriving from above the emitter have already reached terminal speed.
+    const terminal=6.4,k=2.2,aboveCloud=drop.position.y>spec.top+1.25;
+    const v0=aboveCloud?terminal:(drop.fallSpeed??terminal),decay=Math.exp(-k*dt);
+    drop.fallSpeed=terminal+(v0-terminal)*decay;
+    drop.position.y-=terminal*dt+(v0-terminal)*(1-decay)/k;
+    const drift=.32*weather.wind;
+    drop.position.x+=drift*dt;
+    drop.rotation.z=Math.atan2(drift,drop.fallSpeed);
+    drop.scaling.y=drop.fallSpeed/7;
+    const {x,y,z}=drop.position;
+    if(!C.insideFootprint(x,z,s,.08)||Math.hypot(x/spec.x,z/spec.z)>C.vesselRadius(y,s)-.04){drop.isVisible=false;continue;}
+    const bed=C.heightAt(x,z,s);
+    if(y-.09*drop.scaling.y<=Math.max(bed,s.water)){
+      if(bed<s.water){
+        const i=this.rippleIndex*3;
+        this.rippleData[i]=x;this.rippleData[i+1]=z;this.rippleData[i+2]=0;
+        this.rippleIndex=(this.rippleIndex+1)%6;
+      }
+      drop.isVisible=false;
+    }
+  }
+  this.waterMaterial.setArray3('impacts',this.rippleData);
+ }
  updateClimate(force=false){
-  const h=C.visualHour(this.state),night=h<5.5||h>20?1:h<7.5?(7.5-h)/2:h>18?(h-18)/2:0,processing=!!this.scene.imageProcessingConfiguration.applyByPostProcess,weather=C.weatherAt(this.state);
+  const h=C.visualHour(this.state),elevation=Math.sin((h-6)*Math.PI/12);
+  const dusk=C.clamp((.22-elevation)/.44),night=dusk*dusk*(3-2*dusk),processing=!!this.scene.imageProcessingConfiguration.applyByPostProcess,weather=C.weatherAt(this.state);
   if(!force&&Math.abs(night-this.night)<.008&&Math.abs(h-(this.lastVisualHour||0))<.08&&this.lastWeather===weather.kind&&this.lastSun===this.state.sun&&this.lastWeatherLight===weather.light&&this.lastPostProcessing===processing)return;
   this.lastVisualHour=h;this.renderDirty=true;this.lastWeather=weather.kind;this.lastSun=this.state.sun;this.lastWeatherLight=weather.light;this.lastPostProcessing=processing;this.night=night;
-  const bg=B.Color3.Lerp(color('#ecede4'),color('#1c2d24'),night),stage=root.VerdantGraphics?.stageColor?.(this,bg)||{scene:processing?bg.toLinearSpace():bg,display:bg};this.scene.clearColor=new B.Color4(stage.scene.r,stage.scene.g,stage.scene.b,1);this.floor.material.diffuseColor=bg;this.floor.material.emissiveColor=bg;this.stageDisplay=stage.display.toHexString();document.documentElement?.style?.setProperty?.('--stage',this.stageDisplay);document.querySelector?.('meta[name=theme-color]')?.setAttribute('content',this.stageDisplay);this.hemi.intensity=.27-night*.12;this.sun.intensity=(1.25-night*1.10)*(.55+this.state.sun*.65)*weather.light;this.sun.diffuse=B.Color3.Lerp(color('#fff6e8'),color('#afc4d9'),night);this.hemi.diffuse=B.Color3.Lerp(color('#fff5db'),color('#b9cbd2'),night);this.shadow.darkness=.23+night*.20;this.scene.environmentIntensity=.65*(1-night*.78);const angle=(h-6)/12*Math.PI;this.sun.direction=new V(Math.cos(angle)*.6,-Math.max(.18,Math.sin(angle)),Math.sin(angle*.7)*.55).normalize();this.sun.position=this.sun.direction.scale(-16);document.body.classList.toggle('night-ui',night>.53);
+  const bg=B.Color3.Lerp(color('#ecede4'),color('#1c2d24'),night),stage=root.VerdantGraphics?.stageColor?.(this,bg)||{scene:processing?bg.toLinearSpace():bg,display:bg};this.scene.clearColor=new B.Color4(stage.scene.r,stage.scene.g,stage.scene.b,1);this.floor.material.diffuseColor=bg;this.floor.material.emissiveColor=bg;this.stageDisplay=stage.display.toHexString();document.documentElement?.style?.setProperty?.('--stage',this.stageDisplay);document.querySelector?.('meta[name=theme-color]')?.setAttribute('content',this.stageDisplay);
+  // Direct light is warm at low altitude. Clouds scatter it into a cooler
+  // sky fill. The moon follows the opposite arc, continuous across midnight.
+  const altitude=Math.abs(elevation),cloud=1-weather.light,warm=(1-night)*(1-altitude)**3;
+  this.hemi.intensity=(.54+cloud*.84)*(1-night*.42);
+  this.hemi.diffuse=B.Color3.Lerp(color('#d6e9ff'),color('#9abaff'),night);
+  this.hemi.groundColor=color('#887054');
+  this.fill.intensity=.14-night*.09;
+  this.scene.environmentIntensity=.84*(1-night*.58);
+  this.sun.intensity=(3.95*(1-night)*(.38+altitude*.62)+1.05*night)*(.46+this.state.sun*.83)*weather.light**1.7;
+  const sunlight=B.Color3.Lerp(color('#ffeed0'),color('#ff9457'),warm);
+  this.sun.diffuse=B.Color3.Lerp(sunlight,color('#81b1ff'),night);
+  this.shadow.darkness=.12+cloud*.66+night*.12;
+  const east=Math.cos((h-6)*Math.PI/12);
+  this.sun.direction=new V(east*1.65*(1-night*2)+.2,-(.28+.72*altitude),.46).normalize();
+  this.sun.position=this.sun.direction.scale(-16);
+  this.waterMaterial.setVector3('lightDirection',this.sun.direction.scale(-1));
+  document.body.classList.toggle('night-ui',night>.53);
  }
  mist(){this.raining=4;this.mistFog=1;this.ventClear=0;this.renderDirty=true;}
  vent(){this.gust=1;this.mistFog=0;this.ventClear=5;this.renderDirty=true;}
@@ -327,7 +467,7 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
   // A damped spring gives touched foliage one soft overshoot before it settles.
   const t=this.touch;if(t){if(reduced)t.value=t.velocity=0;else{for(let i=0,n=Math.max(1,Math.ceil(delta/.016));i<n;i++){const dt=delta/n;t.velocity+=(40*(t.target-t.value)-7*t.velocity)*dt;t.value+=t.velocity*dt;}if(t.target||Math.abs(t.value)>1e-3||Math.abs(t.velocity)>1e-3)this.renderDirty=true;else t.value=t.velocity=0;}this.scene.metadata.verdantTouch={x:t.x,z:t.z,radius:.95,strength:C.clamp(t.value,-1.2,1.6)};}
   // Warm, wet soil fogs the glass. Misting beads it at once; venting clears it.
-  if(this.condensation){const humid=C.clamp((s.moisture-.6)*1.6)*.5;this.mistFog=(this.mistFog||0)*Math.exp(-delta/16);this.ventClear=Math.max(0,(this.ventClear||0)-delta);const target=Math.min(1,(this.ventClear>0?0:humid)+this.mistFog*.8),level=this.condensationLevel??target,next=reduced?target:level+(target-level)*Math.min(1,delta*(target>level?1.4:this.ventClear>0?2.2:.35));if(Math.abs(next-level)>1e-3)this.renderDirty=true;this.condensationLevel=next;this.condensation.material.alpha=next;this.condensation.isVisible=next>.015&&s.glassVisible!==false;}
+  if(this.condensation){const humid=C.clamp((s.moisture-.6)*1.6)*.5;this.mistFog=(this.mistFog||0)*Math.exp(-delta/16);this.ventClear=Math.max(0,(this.ventClear||0)-delta);const target=Math.min(1,(this.ventClear>0?0:humid)+this.mistFog*.8),level=this.condensationLevel??target,next=reduced?target:level+(target-level)*Math.min(1,delta*(target>level?1.4:this.ventClear>0?2.2:.35));if(Math.abs(next-level)>1e-3)this.renderDirty=true;this.condensationLevel=next;this.condensation.material.alpha=next*.54;this.condensation.isVisible=next>.015&&s.glassVisible!==false;}
  }
  // The first plant whose stem axis the pointer ray passes through, and the
  // point where it does, so brushing parts the leaves under the pointer rather
@@ -345,8 +485,15 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
  showBrush(p,type,radius){this.renderDirty=true;if(!p){this.brush.isVisible=false;if(this.preview)this.preview.isVisible=false;if(this.matureGhost)this.matureGhost.isVisible=false;return;}this.brush.isVisible=true;const r=['raise','lower','smooth','pond'].includes(type)?radius:.38;this.brush.scaling.set(r*2.5,1,r*2.5);this.brush.position.set(p.x,Math.max(p.y,this.state.water)+.025,p.z);}
  pickBranch(clientX,clientY,id){const rect=this.canvas.getBoundingClientRect(),hit=this.scene.pick(clientX-rect.left,clientY-rect.top,m=>m.metadata?.entityId!==undefined);if(!hit?.hit||hit.pickedMesh.metadata.entityId!==id)return null;const visual=this.visuals.get(id),indices=hit.pickedMesh.getIndices(),vertices=indices?.slice(hit.faceId*3,hit.faceId*3+3);return visual?.source.metadata?.branches?.find(b=>vertices?.some(i=>i>=b.start&&i<b.start+b.count))?.id??null;}
  pickEntity(clientX,clientY){const rect=this.canvas.getBoundingClientRect();const hit=this.scene.pick(clientX-rect.left,clientY-rect.top,m=>m.metadata?.entityId!==undefined);return hit?.hit?hit.pickedMesh.metadata.entityId:null;}
+ projectSite(e){
+  const w=window.innerWidth,h=window.innerHeight,v=this.camera.viewport.toGlobal(w,h);
+  const view=new B.Viewport(v.x,h-v.y-v.height,v.width,v.height);
+  const point=new V(e.x,C.heightAt(e.x,e.z,this.state)+.045,e.z);
+  const p=V.Project(point,B.Matrix.IdentityReadOnly,this.scene.getTransformMatrix(),view);
+  return p.z>0&&p.z<1&&p.x>view.x&&p.x<view.x+view.width&&p.y>view.y&&p.y<view.y+view.height?p:null;
+ }
  focusEntity(id){this.selectedId=id;this.focus.isVisible=!!id;}
- moveEntity(e){this.renderDirty=true;const v=this.visuals.get(e.id);if(v){if(C.ELEMENTS[e.type].creature){root.VerdantCreatures.reset(v,this.state,this);C.setAnimalPositions(this.state,this.animals.map(v=>({id:v.entity.id,x:v.root.position.x,y:v.root.position.y,z:v.root.position.z})));}else{v.root.position.set(e.x,C.heightAt(e.x,e.z,this.state),e.z);v.root.rotation.set(0,e.rotation,0);if(C.ELEMENTS[e.type].category==='plants')this.updatePlant(v);else this.fitDecoration(v);}}}
+ moveEntity(e){this.contactDirty=true;this.renderDirty=true;const v=this.visuals.get(e.id);if(v){if(C.ELEMENTS[e.type].creature){root.VerdantCreatures.reset(v,this.state,this);C.setAnimalPositions(this.state,this.animals.map(v=>({id:v.entity.id,x:v.root.position.x,y:v.root.position.y,z:v.root.position.z})));}else{v.root.position.set(e.x,C.heightAt(e.x,e.z,this.state),e.z);v.root.rotation.set(0,e.rotation,0);if(C.ELEMENTS[e.type].category==='plants')this.updatePlant(v);else this.fitDecoration(v);}}}
  showPreview(p,type,rotation,size,valid=true,existing=null){
   this.showBrush(p,type,.85);if(!p)return;const def=C.ELEMENTS[type];this.brush.material.emissiveColor=color(valid?'#a4bd79':'#c18d74').scale(.4);
   if(!def||def.tool||def.creature){if(this.preview)this.preview.isVisible=false;if(this.matureGhost)this.matureGhost.isVisible=false;return;}
@@ -358,7 +505,7 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
   const mature=plant&&this.state.maturePreview!==false;
   if(mature){if(this.matureKey!==key){this.matureGhost?.dispose();this.matureGhost=source.clone('mature canopy guide');this.matureGhost.makeGeometryUnique();this.matureGhost.material=this.matureMaterial;this.matureGhost.isPickable=false;this.matureVisual={root:this.matureGhost,source};this.matureKey=key;}this.matureGhost.isVisible=true;this.matureGhost.position.copyFrom(this.preview.position);this.matureGhost.rotation.copyFrom(this.preview.rotation);this.matureVisual.entity={...specimen,growth:1.18,health:1,pruning:type==='tree'&&specimen.regrowing?1:pruning};this.updatePlant(this.matureVisual,1.18);this.matureMaterial.emissiveColor=color(valid?'#91b570':'#d2a28b').scale(.3);}else if(this.matureGhost)this.matureGhost.isVisible=false;
  }
- resetCamera(){this.renderDirty=true;this.closeup=false;this.closeupId=null;this.camera.lowerRadiusLimit=3.5;this.camera.alpha=-Math.PI/2-.13;this.camera.beta=1.04;this.camera.radius=this.baseRadius;this.camera.setTarget(this.baseTarget||new V(0,1.05,0),false,false,true);}
+ resetCamera(){this.renderDirty=true;this.closeup=false;this.closeupId=null;this.camera.lowerRadiusLimit=3.5;this.camera.alpha=-Math.PI/2-.13;this.camera.beta=.94;this.camera.radius=this.baseRadius;this.camera.setTarget(this.baseTarget||new V(0,1.05,0),false,false,true);}
  setGraphics(mode){
   const keep={selected:this.selectedId,closeup:this.closeupId,radius:this.camera.radius,alpha:this.camera.alpha,beta:this.camera.beta,base:this.closeupBaseRadius};
   if(root.VerdantGraphics)root.VerdantGraphics.configure(this,mode);this.preview?.dispose();this.matureGhost?.dispose();this.preview=this.matureGhost=null;this.previewVisual=this.matureVisual=null;this.previewKey=this.matureKey=null;const previous=this.templates;this.templates={};this.rebuild(this.state);for(const mesh of Object.values(previous))mesh.dispose();
@@ -401,7 +548,11 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
  viewBounds(w=window.innerWidth,h=window.innerHeight){
   const box=selector=>{const e=document.querySelector?.(selector);if(!e||e.hidden||window.getComputedStyle?.(e)?.display==='none'||selector!=='.safe-viewport'&&window.getComputedStyle?.(e)?.visibility==='hidden')return null;const r=e.getBoundingClientRect?.();return r&&r.width>0&&r.height>0?r:null;},safe=box('.safe-viewport');
   let left=safe?.left||0,top=safe?.top||0,right=safe?.right||w,bottom=safe?.bottom||h;
-  if(!document.body.classList.contains?.('ui-hidden')){
+  const demo=box('#demoCard');
+  if(demo){
+   if(demo.left>w*.42)right=Math.min(right,demo.left-8);
+   else bottom=Math.min(bottom,demo.top-8);
+  }else if(!document.body.classList.contains?.('ui-hidden')){
    const dock = box('.phone-dock');
    if (dock && w <= 900) {
      const heading = box('.world-heading'), header = box('.topbar');
@@ -421,13 +572,14 @@ void main(){vec2 p=vWorld.xz;vec4 heightSample=texture2D(terrainHeights,p/terrai
  }
  resize(){
   this.renderDirty=true;  const old=this.baseRadius,ratio=old?this.camera.radius/old:1,w=window.innerWidth,h=window.innerHeight,closeupId=this.closeupId,closeupRadius=this.camera.radius,alpha=this.camera.alpha,beta=this.camera.beta;
-  this.engine.resize();const {left,top,width,height}=this.viewBounds(w,h),bottom=top+height;this.camera.viewport=new B.Viewport(left/w,(h-bottom)/h,width/w,height/h);this.camera.alpha=-Math.PI/2-.13;this.camera.beta=1.04;this.camera.setTarget(new V(0,1.05,0),false,false,true);this.camera.radius=Math.max(10,12.2/(2*Math.tan(.34)*(width/height)));
+  this.engine.resize();const {left,top,width,height}=this.viewBounds(w,h),bottom=top+height;this.camera.viewport=new B.Viewport(left/w,(h-bottom)/h,width/w,height/h);this.camera.alpha=-Math.PI/2-.13;this.camera.beta=.94;this.camera.setTarget(new V(0,1.05,0),false,false,true);this.camera.radius=Math.max(10,12.2/(2*Math.tan(.34)*(width/height)));
   const viewport=new B.Viewport(left,top,width,height),points=[],spec=C.vesselSpec(this.state),bands=[[-1.5,5.5],[.7,Math.max(...spec.profile.map(p=>p[1]))+.10],...spec.profile.map(([y,r])=>[y,r+.08]),[spec.top+.12,spec.profile.at(-1)[1]+.08]];for(const [y,r]of bands)for(let k=0;k<32;k++)points.push(new V(Math.cos(k/32*TAU)*r*spec.x,y,Math.sin(k/32*TAU)*r*spec.z));
   for(let pass=0;pass<7;pass++){const matrix=this.camera.getViewMatrix(true).multiply(this.camera.getProjectionMatrix(true)),p=points.map(v=>V.Project(v,B.Matrix.IdentityReadOnly,matrix,viewport)),minX=Math.min(...p.map(v=>v.x)),maxX=Math.max(...p.map(v=>v.x)),minY=Math.min(...p.map(v=>v.y)),maxY=Math.max(...p.map(v=>v.y)),scale=Math.max((maxX-minX)/(width*.91),(maxY-minY)/(height*.91));
    if(scale>1.001){this.camera.radius*=Math.min(scale,1.4);continue;}const offset=(minY+maxY)/2-(top+height/2),a=V.Project(V.Zero(),B.Matrix.IdentityReadOnly,matrix,viewport),b=V.Project(V.Up(),B.Matrix.IdentityReadOnly,matrix,viewport),dy=b.y-a.y;if(Math.abs(offset)<1.5||Math.abs(dy)<.1)break;const target=this.camera.target.clone();target.y+=C.clamp(offset/dy,-2,2);this.camera.setTarget(target,false,false,true);
   }
   this.baseRadius=this.camera.radius;this.baseTarget=this.camera.target.clone();this.camera.alpha=alpha;this.camera.beta=beta;this.camera.radius=C.clamp(this.baseRadius*ratio,3.5,60);this.camera.upperRadiusLimit=Math.max(35,this.baseRadius*1.7);this.camera.lowerRadiusLimit=3.5;
-  if(closeupId!==null&&closeupId!==undefined&&this.visuals.has(closeupId)){this.camera.radius=closeupRadius;this.lookCloser(closeupId,true);}
+  if(this.growthView)this.frameSeedling(this.growthView);
+  else if(closeupId!==null&&closeupId!==undefined&&this.visuals.has(closeupId)){this.camera.radius=closeupRadius;this.lookCloser(closeupId,true);}
  }
  dispose(){this.disposed=true;window.removeEventListener('resize',this.handleResize);this.layoutObserver?.disconnect();this.pondReflection?.dispose();this.sceneInstrumentation?.dispose();this.engineInstrumentation?.dispose();this.engine.dispose();}
 }

@@ -77,11 +77,11 @@
   }
   function groundPath(v,x,z,s,obstacles){
     const steps=Math.max(2,Math.ceil(Math.hypot(x-v.x,z-v.z)/.055)),paw=animalRadius(v.entity)+.02;
-    let previous=C.heightAt(v.x,v.z,s),previousRadius=Math.hypot(v.x,v.z)+paw,terrainPenalty=C.terrainPenalty(v.entity,v.x,v.z,s);const clearances=obstacles.map(o=>clearance2D(v.x,v.z,o,paw));
+    let previous=C.heightAt(v.x,v.z,s),previousRadius=Math.hypot(v.x,v.z)+paw,terrainPenalty=C.terrainPenalty(v.entity,v.x,v.z,s,C.heightAt);const clearances=obstacles.map(o=>clearance2D(v.x,v.z,o,paw));
     for(let i=1;i<=steps;i++){
       const f=i/steps,px=v.x+(x-v.x)*f,pz=v.z+(z-v.z)*f,h=C.heightAt(px,pz,s);
       const radius=Math.hypot(px,pz)+paw;if((radius>4.7&&(previousRadius<=4.7||radius>previousRadius+1e-8))||Math.abs(h-previous)>.10)return false;previousRadius=radius;
-      const penalty=C.terrainPenalty(v.entity,px,pz,s);if(penalty>1e-8&&(terrainPenalty<=1e-8||penalty>terrainPenalty+1e-6))return false;terrainPenalty=penalty;
+      const penalty=C.terrainPenalty(v.entity,px,pz,s,C.heightAt);if(penalty>1e-8&&(terrainPenalty<=1e-8||penalty>terrainPenalty+1e-6))return false;terrainPenalty=penalty;
       for(let j=0;j<obstacles.length;j++){
         const clearance=clearance2D(px,pz,obstacles[j],paw);
         // A newly planted or moved object may enclose an animal: permit escape only.
