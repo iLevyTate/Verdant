@@ -61,6 +61,29 @@
     for(const e of s.entities)if(!ELEMENTS[e.type].creature){e.x*=x;e.z*=z;}
     s.pondX*=x;s.pondZ*=z;s.vesselShape=shape;s.vesselSize=size;s.baseStyle=base;s.terrainRevision=(s.terrainRevision||0)+1;return true;
   }
+  // A plan is a living collection. Count only specimens the player planted,
+  // including earlier chapters, and never pay a second reward for replacing one.
+  function gardenPlans(s){
+    const dry=s.biome==='desert',lush=s.biome==='tropical';
+    const designs=dry?[
+      ['Desert rosettes',['succulent','succulent','succulent'],'Try a loose triangle of different sizes.'],
+      ['Golden dunes',['grass','grass','cactus','cactus'],'Frame two cacti with low grasses.'],
+      ['After the rain',['flower','flower','grass','succulent'],'Mix bright flowers with silver leaves.']
+    ]:[
+      ['Wildflower meadow',['flower','flower','flower','clover'],'Scatter a drift of flowers around clover.'],
+      [lush?'Rainforest floor':'Fern hollow',['tree','fern','fern','moss'],'Layer two ferns beneath a juniper.'],
+      [lush?'Rain garden':'Woodland carpet',lush?['moss','moss','fern','flower']:['mushroom','mushroom','moss','moss'],'Try a soft border along the water or a fallen log.']
+    ];
+    const planted=s.entities.filter(e=>e.origin==='player');
+    return designs.map(([title,recipe,hint],index)=>{
+      const left=recipe.slice();
+      for(const e of planted){
+        const i=left.indexOf(e.type);
+        if(i!==-1)left.splice(i,1);
+      }
+      return {index,title,hint,recipe,left,count:recipe.length-left.length};
+    });
+  }
   const PLANTS=Object.keys(ELEMENTS).filter(k=>ELEMENTS[k].category==='plants');
   const WILDLIFE_ENABLED=false;
   const CREATURES=['bee','frog','bunny','butterfly','snail','firefly','ladybug'];
@@ -75,7 +98,7 @@
     pollination:{name:'A meadow in miniature',hint:'Plant flowers within 1.4m of clover or grass.',effect:'A varied meadow brings different plant forms together.',icon:'flower'},
     compost:{name:'Life on the forest floor',hint:'Grow mushrooms within 1.4m of driftwood.',effect:'Wood feeds fungi; fungi improve nearby soil.',icon:'mushroom'},
     wetland:{name:'A living shoreline',hint:'Plant moss on dry soil close to the pond waterline.',effect:'Moist shorelines help water-loving plants thrive.',icon:'moss'},
-    night:{name:'Dew at dusk',hint:'Mist a moss patch and let the simulation clock reach 19:00 to 06:00.',effect:'Damp moss keeps the garden floor cool after dark.',icon:'moss'}
+    night:{name:'Dew at dusk',hint:'Keep moss damp between 19:00 and 06:00 on the garden clock. Locked daylight is only a display setting.',effect:'Damp moss keeps the garden floor cool after dark.',icon:'moss'}
   };
   const MISSIONS=[
     {id:'roots',title:'Put down roots',text:'Plant three seedlings. Pick any plant or try a suggested spot.',target:3,reward:14,xp:30,unit:'plants'},
@@ -201,11 +224,26 @@
     s.seen=[...new Set(s.entities.map(e=>e.type))];return s;
   }
   function season(s){if(s.biome==='tropical')return s.day%12<7?{name:'Monsoon',growth:1.1,rain:.16,evap:.8}:{name:'Dry season',growth:1,rain:-.12,evap:1.2};if(s.biome==='desert')return s.day%14<3?{name:'Bloom season',growth:1.15,rain:.05,evap:1}:{name:'Dry season',growth:.85,rain:-.18,evap:1.3};return[{name:'Spring',growth:1.15,rain:.08,evap:.9},{name:'Summer',growth:1.05,rain:-.08,evap:1.2},{name:'Autumn',growth:.95,rain:.12,evap:.85},{name:'Winter',growth:.7,rain:.04,evap:.65}][Math.floor(s.day/6)%4];}
+  const skies={
+    clear:{name:'Clear skies',rain:0,light:1},cloudy:{name:'Cloudy',rain:0,light:.82},
+    drizzle:{name:'Soft drizzle',rain:.36,light:.74},rain:{name:'Rain shower',rain:1,light:.64}
+  };
+  function skyAt(s,stamp){
+    if(s.weather==='clear'||s.weather==='rain')return s.weather;
+    const phase=season({biome:s.biome,day:Math.max(0,Math.floor(stamp/4))});
+    const roll=rng(s.seed+'weather'+stamp)()-(s.biome==='desert'?-.20:s.biome==='tropical'?.1:0)-phase.rain;
+    return roll<.12?'rain':roll<.32?'drizzle':roll<.58?'cloudy':'clear';
+  }
   function weatherAt(s){
-    const phase=season(s),stamp=Math.floor((s.day*24+s.clock)/6),roll=rng(s.seed+'weather'+stamp)(),bias=(s.biome==='desert'?-.20:s.biome==='tropical'?.1:0)+phase.rain;
-    let kind=roll<.12+bias?'rain':roll<.32+bias?'drizzle':roll<.58+bias?'cloudy':'clear';if(s.weather==='clear'||s.weather==='rain')kind=s.weather;
-    const names={clear:'Clear skies',cloudy:'Cloudy',drizzle:'Soft drizzle',rain:'Rain shower'},rain={clear:0,cloudy:0,drizzle:.36,rain:1}[kind],light={clear:1,cloudy:.82,drizzle:.74,rain:.64}[kind];
-    return{kind,name:names[kind],rain,light,wind:.35+noise((s.day*24+s.clock)*.12,5,hash(s.seed)+756)*.65,season:phase.name};
+    // Transition from the previous front over one simulated hour. Sampling
+    // absolute time keeps the sky continuous across midnight and save/reload.
+    const hours=s.day*24+s.clock,stamp=Math.floor(hours/6),t=clamp(hours-stamp*6),blend=t*t*(3-2*t);
+    const current=skyAt(s,stamp),previous=t<1?skyAt(s,stamp-1):current;
+    const a=skies[previous],b=skies[current],kind=blend<.5?previous:current;
+    const rain=a.rain+(b.rain-a.rain)*blend,light=a.light+(b.light-a.light)*blend;
+    const seed=hash(s.seed),angle=(noise(hours*.055,7,seed+85)-.5)*Math.PI*2;
+    const wind=(.18+.58*noise(hours*.12,5,seed+756))*(1+.3*rain);
+    return {kind,name:skies[kind].name,rain,light,wind,windX:Math.cos(angle),windZ:Math.sin(angle),season:season(s).name};
   }
   function habitatTarget(e,s){
     if(e.type==='frog'&&s.water>0){
@@ -221,15 +259,39 @@
     let target=e,best=e.type==='bee'||e.type==='butterfly'?2.4:3.2;for(const type of preferences){for(const p of s.entities)if(p.type===type){const d=distance(e,p);if(d<best){best=d;target=p;}}if(target!==e)break;}return target;
   }
   const spatialFrames=new WeakMap();
-  function beginSpatial(s){const buckets=new Map(),cache=new Map(),reach=Math.max(2.4,...s.entities.filter(e=>e.type==='tree').map(e=>canopyRadius(e)*1.1));for(const e of s.entities){const key=Math.floor(e.x/2)+','+Math.floor(e.z/2);if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(e);}spatialFrames.set(s,{buckets,cache,range:Math.ceil(reach/2)});}
+  function beginSpatial(s,weather){
+    const buckets=new Map(),cache=new Map();
+    let reach=2.4;
+    for(const e of s.entities){
+      if(e.type==='tree')reach=Math.max(reach,canopyRadius(e)*1.1);
+      else if(e.type!=='log'&&e.type!=='moss'&&e.type!=='mushroom'&&!(WILDLIFE_ENABLED&&(e.type==='bee'||e.type==='butterfly')))continue;
+      const key=Math.floor(e.x/2)+','+Math.floor(e.z/2);
+      if(!buckets.has(key))buckets.set(key,[]);
+      buckets.get(key).push(e);
+    }
+    spatialFrames.set(s,{buckets,cache,range:Math.ceil(reach/2),weather});
+  }
   function neighborhood(s,x,z){const frame=spatialFrames.get(s);if(!frame)return s.entities;const bx=Math.floor(x/2),bz=Math.floor(z/2),key=bx+','+bz;if(!frame.cache.has(key)){const rows=[];for(let dx=-frame.range;dx<=frame.range;dx++)for(let dz=-frame.range;dz<=frame.range;dz++)rows.push(...(frame.buckets.get((bx+dx)+','+(bz+dz))||[]));frame.cache.set(key,rows);}return frame.cache.get(key);}
-  function localConditions(x,z,s){
-    let shade=0,nutrients=0,pollination=0,wood=0,retention=0;const point={x,z};
-    for(const e of neighborhood(s,x,z)){const d=distance(point,e),canopy=canopyRadius(e);if(e.type==='tree'&&d<canopy)shade=Math.max(shade,(1-d/canopy)*.30*Math.min(e.growth,1));if(e.type==='mushroom'&&d<1.4)nutrients+=.10*(1-d/1.4);if(e.type==='log'&&d<1.4)wood=Math.max(wood,(1-d/1.4));if(e.type==='moss'&&d<1)retention+=.035*(1-d);if(WILDLIFE_ENABLED&&(e.type==='butterfly'||e.type==='bee')&&d<2.4)pollination=1;}
-    const weather=weatherAt(s),h=heightAt(x,z,s),moisture=clamp((s.soil?sampleGrid(s.soil,x,z,s):s.moisture)+retention+shade*.09),light=clamp(s.sun*weather.light-shade,.04,1);
+  function plantConditions(s){
+    const rows=new Map(),build=!spatialFrames.has(s);
+    if(build)beginSpatial(s,weatherAt(s));
+    try{
+      for(const e of s.entities)if(ELEMENTS[e.type].category==='plants')rows.set(e.id,localConditions(e.x,e.z,s,e));
+      return rows;
+    }finally{if(build)spatialFrames.delete(s);}
+  }
+  function localConditions(x,z,s,subject=null){
+    let shade=0,leafShade=0,nutrients=0,pollination=0,wood=0,retention=0;const point={x,z};
+    for(const e of neighborhood(s,x,z)){const dx=point.x-e.x,dz=point.z-e.z,d=Math.sqrt(dx*dx+dz*dz),canopy=e.type==='tree'?canopyRadius(e):0;if(e.type==='tree'&&d<canopy){
+        const shadow=(1-d/canopy)*.30*Math.min(e.growth,1);
+        shade=Math.max(shade,shadow);
+        if(subject?.id!==e.id)leafShade=Math.max(leafShade,shadow);
+      }
+      if(e.type==='mushroom'&&d<1.4)nutrients+=.10*(1-d/1.4);if(e.type==='log'&&d<1.4)wood=Math.max(wood,(1-d/1.4));if(e.type==='moss'&&d<1)retention+=.035*(1-d);if(WILDLIFE_ENABLED&&(e.type==='butterfly'||e.type==='bee')&&d<2.4)pollination=1;}
+    const weather=spatialFrames.get(s)?.weather||weatherAt(s),h=heightAt(x,z,s),moisture=clamp((s.soil?sampleGrid(s.soil,x,z,s):s.moisture)+retention+shade*.09),light=clamp(s.sun*weather.light-leafShade,.04,1);
     return{moisture,light,shade,nutrients:clamp(nutrients+wood*.12,0,.28),wood,pollination,shore:h>=s.water+.015&&h<s.water+.30,submerged:h<s.water+.012};
   }
-  function suitability(e,s,conditions){const p=ELEMENTS[e.type];if(!p||p.category!=='plants')return 1;const c=conditions||localConditions(e.x,e.z,s);if(c.submerged)return .12;let fit=1-Math.abs(c.moisture-p.water)*1.25-Math.abs(c.light-p.sun)*.85;if(e.type==='mushroom')fit+=c.wood*.14;return clamp(fit,.05,1);}
+  function suitability(e,s,conditions){const p=ELEMENTS[e.type];if(!p||p.category!=='plants')return 1;const c=conditions||localConditions(e.x,e.z,s,e);if(c.submerged)return .12;let fit=1-Math.abs(c.moisture-p.water)*1.25-Math.abs(c.light-p.sun)*.85;if(e.type==='mushroom')fit+=c.wood*.14;return clamp(fit,.05,1);}
   const canopyRadius=e=>1.6*(e.scale||1)*Math.min(e.growth||1,1.18)*(1-(1-(e.pruning??1))*.75);
   const rootRadius=e=>({tree:.15,cactus:.23,succulent:.20,rock:.49,log:.17,crystal:.24,moss:.12,fern:.10,clover:.12,flower:.12,mushroom:.10,grass:.11}[e.type]||.1)*(e.scale||1);
   function spacing(candidate,s,excludeId=null){
@@ -313,7 +375,20 @@
   }
   function recordSculpt(s){s.stats.sculpted++;return updateProgress(s);}
   function isReady(e){return ELEMENTS[e.type]?.category==='plants'&&e.growth>=.8&&e.health>=.55&&(e.harvest||0)>=1;}
-  function harvest(s,id=null){if(s.careMode==='pet'&&!s.careState.alive)return{seeds:0,count:0,events:[]};let seeds=0,count=0;for(const e of s.entities)if((id===null||e.id===id)&&isReady(e)){e.harvest=0;seeds+=e.type==='tree'?7:e.type==='flower'?5:4;count++;}s.seeds=clamp(s.seeds+seeds,0,9999);s.xp+=count*8;s.stats.harvested+=seeds;return{seeds,count,events:updateProgress(s)};}
+  const yieldFor=e=>e.type==='tree'?7:e.type==='flower'?5:4;
+  function harvestBatch(s,id=null,limit=Infinity){
+    const ripe=s.entities.filter(e=>(id===null||e.id===id)&&isReady(e));
+    if(!Number.isFinite(limit))return ripe;
+    const batch=[];
+    // For a chapter, pick the player's own plants first. Keep the rest
+    // on their stems until the player chooses Harvest all.
+    for(const e of ripe.sort((a,b)=>Number(b.origin==='player')-Number(a.origin==='player'))){
+      if(limit<=0)break;
+      batch.push(e);limit-=yieldFor(e);
+    }
+    return batch;
+  }
+  function harvest(s,id=null,limit=Infinity){if(s.careMode==='pet'&&!s.careState.alive)return{seeds:0,count:0,events:[]};let seeds=0,count=0;for(const e of harvestBatch(s,id,limit)){e.harvest=0;seeds+=yieldFor(e);count++;}s.seeds=clamp(s.seeds+seeds,0,9999);s.xp+=count*8;s.stats.harvested+=seeds;return{seeds,count,events:updateProgress(s)};}
   function rank(s){let index=0;for(let i=0;i<RANKS.length;i++)if(s.xp>=RANKS[i][1])index=i;return{level:index+1,name:RANKS[index][0],next:RANKS[index+1]?.[1]||null,progress:RANKS[index+1]?(s.xp-RANKS[index][1])/(RANKS[index+1][1]-RANKS[index][1]):1};}
   function missionProgress(s,index=s.mission){const m=MISSIONS[index];if(!m)return{value:1,target:1,ratio:1};const values={roots:s.stats.planted,land:Math.min(1,s.stats.sculpted)+Math.min(1,s.stats.care),neighbors:WILDLIFE_ENABLED?s.stats.lifeTypes.length:new Set(s.entities.filter(e=>e.origin==='player'&&['moss','clover','grass','succulent'].includes(e.type)).map(e=>e.type)).size,harvest:s.stats.harvested,grow:s.entities.filter(e=>e.origin==='player'&&ELEMENTS[e.type].category==='plants'&&e.growth>=.8).length,connections:s.discoveries.length,diversity:new Set(s.entities.filter(e=>e.origin==='player'&&RECIPES[s.biome].includes(e.type)).map(e=>e.type)).size,balance:s.stats.bestBalance/(1/3)};const target=m.id==='diversity'?RECIPES[s.biome].length:m.target,value=clamp(values[m.id]||0,0,target);return{value,target,ratio:clamp(value/target)};}
   function habitatChecks(s,e,c=localConditions(e.x,e.z,s)){
@@ -350,7 +425,12 @@
     const has=type=>s.entities.some(e=>e.type===type),missing=types=>types.find(type=>!own.some(e=>e.type===type));
     const plant=type=>({action:'suggest',type});
     if(s.careMode==='pet'&&!s.careState.alive)return {action:'revive'};
-    if(s.mode==='sandbox'||!mission)return {action:'explore'};
+    if(!mission){
+      const plans=gardenPlans(s),plan=plans[s.stats.plan];
+      if(plan?.left.length)return {...plant(plan.left[0]),plan};
+      return {action:'plans',plans,plan};
+    }
+    if(s.mode==='sandbox')return {action:'explore'};
     if(mission==='roots')return plant(missing(desert?['succulent','grass','flower']:['moss','fern','flower'])||'clover');
     if(mission==='land'){
       if(!s.stats.sculpted)return {action:'raise'};
@@ -370,13 +450,13 @@
       }
       return {action:'discoveries'};
     }
-    if(mission==='harvest'&&s.entities.some(isReady))return {action:'harvest'};
+    if(mission==='harvest'&&s.entities.some(isReady))return {action:'harvest',limit:Math.max(1,MISSIONS[s.mission].target-s.stats.harvested)};
     if(mission==='grow'&&own.length<2||mission==='harvest'&&!s.entities.some(e=>ELEMENTS[e.type].category==='plants'))return plant(desert?'succulent':'fern');
     if(mission==='balance'&&s.health<.75)return {action:'care'};
     return {action:s.paused?'resume':s.speed===1?'faster':'watch'};
   }
   function updateProgress(s){
-    const events=[];for(const e of s.entities){if(!s.seen.includes(e.type))s.seen.push(e.type);if(e.origin!=='player'||!WILDLIFE_ENABLED&&ELEMENTS[e.type].creature)continue;
+    const events=[];for(const e of s.entities){if(!s.seen.includes(e.type))s.seen.push(e.type);if(s.discoveries.length===5||e.origin!=='player'||!WILDLIFE_ENABLED&&ELEMENTS[e.type].creature)continue;
       const checks=habitatChecks(s,e);
       for(const k of Object.keys(DISCOVERIES))if(checks[k]&&!s.discoveries.includes(k)){s.discoveries.push(k);s.xp+=20;s.seeds=clamp(s.seeds+5,0,9999);events.push({type:'discovery',id:k,title:DISCOVERIES[k].name});}}
     while(s.mission<MISSIONS.length&&missionProgress(s).ratio>=1){const m=MISSIONS[s.mission++];s.xp+=m.xp;s.seeds=clamp(s.seeds+m.reward,0,9999);events.push({type:'mission',title:m.title,reward:m.reward});}return events;
@@ -394,27 +474,84 @@
     for(let i=0;i<soil.length;i++){const w=cellArea(i);volume+=w*soil[i];area+=w;}
     return volume/area;
   }
-  function hydrology(s,days,weather){
-    const old=s.soil,next=old.slice(),phase=season(s),erosion=new Float64Array(s.heights.length);let altered=false;
+  // Grid topology only depends on the vessel footprint. Index the soil by
+  // square metre so each plant visits just the cells within reach of its roots.
+  const soilGrids=new WeakMap();
+  function soilGrid(s){
+    const spec=vesselSpec(s);
+    if(soilGrids.has(spec))return soilGrids.get(spec);
+    const count=GRID_RINGS*GRID_SEGMENTS+1,field=()=>new Float64Array(count);
+    const grid={area:field(),x:field(),z:field(),near:[],bins:new Map(),cover:field(),uptake:field(),erosion:field()};
+    for(let i=0;i<count;i++){
+      const {x,z}=vertexPoint(i,s),key=Math.floor(x)*64+Math.floor(z);
+      grid.x[i]=x;grid.z[i]=z;grid.area[i]=cellArea(i);grid.near.push(neighbors(i));
+      if(!grid.bins.has(key))grid.bins.set(key,[]);
+      grid.bins.get(key).push(i);
+    }
+    soilGrids.set(spec,grid);
+    return grid;
+  }
+  function plantWaterDemand(s,grid){
+    const {bins,cover,uptake,x,z}=grid;
+    cover.fill(0);uptake.fill(0);
+    for(const e of s.entities){
+      const def=ELEMENTS[e.type];
+      if(def.category!=='plants')continue;
+      const size=e.scale*Math.min(1,e.growth);
+      const canopy=e.type==='tree'?canopyRadius(e):e.type==='moss'?.85*size:0;
+      const root=.18+size*(e.type==='tree'?.78:.42),reach=Math.max(root,canopy);
+      const draw=.035*def.water*size*e.health;
+      for(let col=Math.floor(e.x-reach);col<=e.x+reach;col++){
+        for(let row=Math.floor(e.z-reach);row<=e.z+reach;row++){
+          const indices=bins.get(col*64+row);
+          if(!indices)continue;
+          for(const i of indices){
+            const dx=x[i]-e.x,dz=z[i]-e.z,d2=dx*dx+dz*dz;
+            if(d2>=reach*reach)continue;
+            const d=Math.sqrt(d2);
+            if(d<canopy)cover[i]=Math.max(cover[i],(1-d/canopy)*(e.type==='tree'?.35:.18)*Math.min(e.growth,1));
+            if(d<root)uptake[i]+=draw*(1-d/root);
+          }
+        }
+      }
+    }
+  }
+  function hydrology(s,days,weather,grid,clock,day){
+    const {near,cover,uptake,area,erosion}=grid;
+    const old=s.soil,next=old.slice(),phase=season({biome:s.biome,day});
+    const sunlight=Math.max(0,Math.sin((clock-6)*Math.PI/12))*s.sun*weather.light;
+    const drying=(.025+.115*sunlight)*(.85+.35*weather.wind)*phase.evap;
+    const eroding=s.wildGrowth&&weather.rain>.3;
+    if(eroding)erosion.fill(0);
+    let altered=false;
     for(let i=0;i<old.length;i++){
-      const h=s.heights[i],near=neighbors(i),point=vertexPoint(i,s);let lowest=i,retention=0;for(const tree of neighborhood(s,point.x,point.z)){if(tree.type!=='tree')continue;const d=distance(point,tree),canopy=canopyRadius(tree);if(d<canopy)retention=Math.max(retention,(1-d/canopy)*.35*Math.min(tree.growth,1));}for(const mat of neighborhood(s,point.x,point.z)){if(mat.type!=='moss')continue;const d=distance(point,mat);if(d<.85)retention=Math.max(retention,(1-d/.85)*.18);}
-      for(const j of near){
+      const h=s.heights[i],a=area[i];
+      let lowest=i;
+      for(const j of near[i]){
         if(s.heights[j]<s.heights[lowest])lowest=j;
-        if(j>=i)continue; // Each shared edge exactly once, including the polar seam.
-        const downhill=h-s.heights[j],a=cellArea(i),b=cellArea(j);
+        if(j>=i)continue;
+        const downhill=h-s.heights[j],b=area[j];
         const runoff=downhill*.07*(downhill>0?old[i]:old[j]);
         const volume=days*Math.min(a,b)*((old[i]-old[j])*.105+runoff);
         next[i]-=volume/a;
         next[j]+=volume/b;
       }
-      const evaporate=(.035+s.sun*.10)*weather.light*phase.evap*(.7+h*.16)*(1-retention),rain=weather.rain*.36,shore=clamp((s.water+.32-h)/.32)*.42;
-      next[i]+=days*(rain+shore-evaporate);
-      const slope=h-s.heights[lowest];if(s.wildGrowth&&weather.rain>.3&&old[i]>.6&&slope>.10&&i>0&&i<old.length-GRID_SEGMENTS){const amount=Math.min(.004,slope*.06*days*weather.rain);erosion[i]-=amount;erosion[lowest]+=amount;altered=altered||amount>.000001;}
+      const available=clamp((old[i]-.03)/.25);
+      const evaporate=drying*(.7+h*.16)*(1-cover[i])*available;
+      const transpire=uptake[i]*sunlight*available;
+      const rain=weather.rain*.36,shore=clamp((s.water+.32-h)/.32)*.42;
+      next[i]+=days*(rain+shore-evaporate-transpire);
+      const slope=h-s.heights[lowest];
+      if(eroding&&old[i]>.6&&slope>.10&&i>0&&i<old.length-GRID_SEGMENTS){
+        const amount=Math.min(.004,slope*.06*days*weather.rain);
+        erosion[i]-=amount;erosion[lowest]+=amount;altered=altered||amount>.000001;
+      }
     }
     for(let i=0;i<next.length;i++)next[i]=clamp(next[i],s.heights[i]<s.water?.94:.03,.99);
-    s.soil=next;if(altered){for(let i=0;i<s.heights.length;i++)s.heights[i]=clamp(s.heights[i]+erosion[i],.12,2.9);s.terrainRevision++;}
+    s.soil=next;
+    if(altered){for(let i=0;i<s.heights.length;i++)s.heights[i]=clamp(s.heights[i]+erosion[i],.12,2.9);s.terrainRevision++;}
     s.moisture=averageMoisture(next);
-    if(s.baseWater>0)s.water=clamp(s.water+days*(weather.rain*.022-s.sun*.009),s.baseWater-.045,s.baseWater+.10);
+    if(s.baseWater>0)s.water=clamp(s.water+days*(weather.rain*.022-drying*.08),s.baseWater-.045,s.baseWater+.10);
   }
   function spread(s){
     const ticket=s.spreadSerial++,r=rng(s.seed+'spread'+ticket),parents=s.entities.filter(e=>['moss','clover','flower','succulent','grass'].includes(e.type)&&e.growth>.85&&e.health>.72);
@@ -423,18 +560,41 @@
     return null;
   }
   function advance(s,dt){
-    if(s.paused||!Number.isFinite(dt)||dt<=0)return[];beginSpatial(s);const days=dt*s.speed/160,events=[];s.clock+=days*24;while(s.clock>=24){s.day++;s.clock-=24;}const weather=weatherAt(s);s.hydroRemainder+=days;
-    let steps=0;while(s.hydroRemainder>=.0125&&steps++<400){hydrology(s,.0125,weather);s.hydroRemainder-=.0125;}
-    let health=0,n=0;const hour=s.clock,daytime=hour>=6&&hour<20?1:.50,growthRate=s.growthRate||12;for(const e of s.entities)if(ELEMENTS[e.type].category==='plants'){
-      const c=localConditions(e.x,e.z,s),fit=s.careMode==='self'?Math.max(.82,suitability(e,s,c)):suitability(e,s,c),pollinated=e.type==='flower'?c.pollination:0;
-      if(s.careMode!=='pet'||s.careState.alive)e.growth=clamp(e.growth+days*.38*growthRate*fit*(1+c.nutrients+pollinated*.22)*season(s).growth*daytime,.12,1.18);e.health=clamp(fit+(e.health-fit)*Math.exp(-days*.9),s.careMode==='self'?.8:.05,1);
-      if(e.type==='tree'&&e.regrowing&&(s.careMode!=='pet'||s.careState.alive)){e.pruning=clamp(e.pruning+days*.06*growthRate*fit*season(s).growth*daytime,.52,1);if(e.pruning===1)e.regrowing=false;}
-      if(e.type==='tree'&&e.branchRegrowing&&(s.careMode!=='pet'||s.careState.alive))for(let branch=0;branch<11;branch++)if(e.branchRegrowing[branch]){e.branchPruning[branch]=clamp(e.branchPruning[branch]+days*.08*growthRate*fit*season(s).growth*daytime,.4,1);if(e.branchPruning[branch]===1)e.branchRegrowing[branch]=false;}
-      if(e.growth>=.8&&e.health>=.55)e.harvest=clamp((e.harvest||0)+days*growthRate*(.55+fit*.75)*(1+pollinated*.30),0,1);health+=e.health;n++;
+    if(s.paused||!Number.isFinite(dt)||dt<=0)return[];const days=dt*s.speed/160,events=[];s.clock+=days*24;while(s.clock>=24){s.day++;s.clock-=24;}const weather=weatherAt(s);beginSpatial(s,weather);s.hydroRemainder+=days;
+    if(s.hydroRemainder>=.0125){
+      const grid=soilGrid(s);
+      plantWaterDemand(s,grid);
+      let steps=0;
+      while(s.hydroRemainder>=.0125&&steps++<400){
+        const hour=s.day*24+s.clock-(s.hydroRemainder-.00625)*24;
+        const tick={seed:s.seed,biome:s.biome,weather:s.weather,day:Math.floor(hour/24),clock:hour%24};
+        hydrology(s,.0125,weatherAt(tick),grid,tick.clock,tick.day);
+        s.hydroRemainder-=.0125;
+      }
+    }
+    let health=0,n=0;
+    const daylight=Math.max(0,Math.sin((s.clock-6)*Math.PI/12)),phase=season(s),growthRate=s.growthRate||12;
+    const active=s.careMode!=='pet'||s.careState.alive;for(const e of s.entities)if(ELEMENTS[e.type].category==='plants'){
+      const c=localConditions(e.x,e.z,s,e),fit=suitability(e,s,c),pollinated=e.type==='flower'?c.pollination:0;
+      // Forgiving health in relaxed care, but growth still responds to wet
+      // roots, shade and the biological clock, independently of display light.
+      const light=e.type==='mushroom'?1:.52+.48*daylight;
+      const vigor=(s.careMode==='self'?.35+.65*fit:fit)*(c.submerged?.35:1);
+      if(active)e.growth=clamp(e.growth+days*.38*growthRate*vigor*(1+c.nutrients+pollinated*.22)*phase.growth*light,.12,1.18);
+      const target=s.careMode==='self'?Math.max(.8,fit):fit;
+      e.health=clamp(target+(e.health-target)*Math.exp(-days*.9),s.careMode==='self'?.8:.05,1);
+      // Deliberate regrowth in relaxed mode must recover even in deep shade.
+      const regrowth=days*growthRate*phase.growth*light*(s.careMode==='self'?Math.max(.82,fit):fit);
+      if(e.type==='tree'&&e.regrowing&&active){e.pruning=clamp(e.pruning+.06*regrowth,.52,1);if(e.pruning===1)e.regrowing=false;}
+      if(e.type==='tree'&&e.branchRegrowing&&active)for(let branch=0;branch<11;branch++)if(e.branchRegrowing[branch]){e.branchPruning[branch]=clamp(e.branchPruning[branch]+.08*regrowth,.4,1);if(e.branchPruning[branch]===1)e.branchRegrowing[branch]=false;}
+      // Established wild plants ripen more slowly and at different times.
+      const rate=e.origin==='player'?growthRate:Math.min(growthRate,1)*(.5+.35*Math.sin(e.phase)**2);
+      if(active&&e.growth>=.8&&e.health>=.55&&!c.submerged)e.harvest=clamp((e.harvest||0)+days*rate*(.55+fit*.75)*(1+pollinated*.30),0,1);
+      health+=e.health;n++;
     }
     s.health=(n?health/n:.85)*(s.careMode==='pet'?s.careState.vitality:1);for(const e of s.entities)if(WILDLIFE_ENABLED&&ELEMENTS[e.type].creature)e.health=s.careMode==='pet'?s.careState.vitality:1;s.stats.balance=s.health>=.75?s.stats.balance+days:0;s.stats.bestBalance=Math.max(s.stats.bestBalance,s.stats.balance);if(s.careMode!=='pet'||s.careState.alive)s.spreadClock+=days;
     while(s.spreadClock>=.65){s.spreadClock-=.65;const e=spread(s);if(e)events.push({type:'birth',entity:e,title:ELEMENTS[e.type].label+' has self-seeded'});}
-    spatialFrames.delete(s);return events.concat(updateProgress(s));
+    const progress=updateProgress(s);spatialFrames.delete(s);return events.concat(progress);
   }
   function validate(o){
     if(!o||![1,2].includes(o.version)||!Object.hasOwn(BIOMES,o.biome)||!Array.isArray(o.heights)||o.heights.length!==1+GRID_RINGS*GRID_SEGMENTS||o.heights.some(x=>!Number.isFinite(x)||x<.1||x>3.2)||!Array.isArray(o.entities)||(o.entities.length>(WILDLIFE_ENABLED?MAX_ENTITIES:MAX_ENTITIES*2)||!WILDLIFE_ENABLED&&(o.entities.filter(e=>ELEMENTS[e.type]?.creature).length>MAX_ENTITIES||o.entities.filter(e=>!ELEMENTS[e.type]?.creature).length>MAX_ENTITIES)))throw Error('This file is not a valid Verdant world.');
@@ -448,12 +608,13 @@
     const finite=(x,defaultValue,min=0,max=99999)=>Number.isFinite(x)?clamp(x,min,max):defaultValue;o.speed=[1,5,20].includes(o.speed)?o.speed:1;o.lighting=['day','cycle','night'].includes(o.lighting)?o.lighting:'day';o.growthRate=[1,6,12,24].includes(o.growthRate)?o.growthRate:12;o.graphics=['auto','performance','cinematic'].includes(o.graphics)?o.graphics:'auto';o.brush=finite(o.brush,.85,.4,1.5);o.health=finite(o.health,.5,0,1);o.nextId=Math.max(Math.floor(o.nextId),1,...o.entities.map(e=>e.id+1));o.paused=!!o.paused;o.placed=finite(o.placed,0);o.seeds=finite(o.seeds,48,0,9999);o.xp=finite(o.xp,0);o.mission=Math.floor(finite(o.mission,0,0,MISSIONS.length));
     o.discoveries=Array.isArray(o.discoveries)?[...new Set(o.discoveries.filter(k=>Object.hasOwn(DISCOVERIES,k)))]:[];o.seen=Array.isArray(o.seen)?[...new Set(o.seen.filter(k=>Object.hasOwn(ELEMENTS,k)&&!ELEMENTS[k].tool))]:[...new Set(o.entities.map(e=>e.type))];
     const stats=o.stats||{};o.stats={planted:finite(stats.planted,o.quests.plant?1:0),care:finite(stats.care,o.quests.mist?1:0),sculpted:finite(stats.sculpted,0),lifeTypes:Array.isArray(stats.lifeTypes)?[...new Set(stats.lifeTypes.filter(k=>Object.hasOwn(ELEMENTS,k)&&ELEMENTS[k].creature))]:[],harvested:finite(stats.harvested,0),balance:finite(stats.balance,0),bestBalance:finite(stats.bestBalance,0)};
+    if([0,1,2].includes(stats.plan))o.stats.plan=stats.plan;
     o.careMode=o.careMode==='pet'?'pet':'self';const pet=o.careState||newCare();o.careState={food:finite(pet.food,.95,0,1),water:finite(pet.water,.95,0,1),clean:finite(pet.clean,.95,0,1),vitality:finite(pet.vitality,1,0,1),alive:pet.alive!==false&&pet.vitality!==0,ageHours:finite(pet.ageHours,0,0,87600)};o.careUpdatedAt=finite(o.careUpdatedAt,0,0,Number.MAX_SAFE_INTEGER);
     if(o.soil!==undefined&&(!Array.isArray(o.soil)||o.soil.length!==o.heights.length||o.soil.some(x=>!Number.isFinite(x)||x<0||x>1)))throw Error('This world has invalid soil moisture data.');if(!o.soil)o.soil=initialSoil(o);
     o.landform=profile(o.seed,o.biome);o.weather=['auto','clear','rain'].includes(o.weather)?o.weather:'auto';o.wildGrowth=o.wildGrowth!==false;o.glassVisible=o.glassVisible!==false;o.motion=['auto','full','reduced'].includes(o.motion)?o.motion:'auto';o.maturePreview=o.maturePreview!==false;o.baseWater=finite(o.baseWater,o.water,-.6,.9);o.hydroRemainder=finite(o.hydroRemainder,0,0,5);o.spreadClock=finite(o.spreadClock,0,0,.65);o.spreadSerial=Math.floor(finite(o.spreadSerial,0));o.terrainRevision=Math.floor(finite(o.terrainRevision,0));
     for(const e of o.entities)if(e.type==='tree'&&((e.pruning!==undefined&&(!Number.isFinite(e.pruning)||e.pruning<.52||e.pruning>1))||(e.regrowing!==undefined&&(typeof e.regrowing!=='boolean'||e.regrowing&&e.pruning===undefined))))throw Error('This world has invalid bonsai trimming data.');
     for(const e of o.entities){e.origin=['wild','player','spread'].includes(e.origin)?e.origin:'wild';e.paid=finite(e.paid,0,0,20);e.harvest=finite(e.harvest,0,0,1);}return o;
   }
-  const api={clamp,hash,rng,noise,BIOMES,ELEMENTS,RADIUS,VESSEL_PROFILE,VESSEL_SHAPES,VESSEL_SIZES,BASE_STYLES,vesselSpec,vesselRadius,insideFootprint,resizeVessel,GRID_RINGS,GRID_SEGMENTS,MAX_ENTITIES,PLANTS,CREATURES,RECIPES,rootRadius,spacing,canopyRadius,WILDLIFE_ENABLED,visualHour,COSTS,STARTER_SEEDS,SEED_REFILL_AT,canRefillSeeds,refillSeeds,fernSites,plantingSites,gardenStep,DISCOVERIES,MISSIONS,RANKS,generate,profile,heightAt,surfaceAt,renderScale,animalRadius,animalHeight,terrainPenalty,objectRadius,setAnimalPositions,animalPosition,vertexPoint,localConditions,weatherAt,season,habitatTarget,sculpt,suitability,placement,previewEntity,place,relocate,remove,trimBonsai,regrowBonsai,trimBranch,care,newCare,advanceCare,careStatus,setCareMode,recordSculpt,isReady,harvest,rank,missionProgress,updateProgress,advance,validate};
+  const api={clamp,hash,rng,noise,BIOMES,ELEMENTS,RADIUS,VESSEL_PROFILE,VESSEL_SHAPES,VESSEL_SIZES,BASE_STYLES,vesselSpec,vesselRadius,insideFootprint,resizeVessel,GRID_RINGS,GRID_SEGMENTS,MAX_ENTITIES,PLANTS,CREATURES,RECIPES,rootRadius,spacing,canopyRadius,WILDLIFE_ENABLED,visualHour,COSTS,STARTER_SEEDS,SEED_REFILL_AT,canRefillSeeds,refillSeeds,fernSites,plantingSites,gardenPlans,gardenStep,DISCOVERIES,MISSIONS,RANKS,generate,profile,heightAt,surfaceAt,renderScale,animalRadius,animalHeight,terrainPenalty,objectRadius,setAnimalPositions,animalPosition,vertexPoint,localConditions,plantConditions,weatherAt,season,habitatTarget,sculpt,suitability,placement,previewEntity,place,relocate,remove,trimBonsai,regrowBonsai,trimBranch,care,newCare,advanceCare,careStatus,setCareMode,recordSculpt,isReady,harvestBatch,yieldFor,harvest,rank,missionProgress,updateProgress,advance,validate};
   if(typeof module!=='undefined')module.exports=api;else root.TerrariumCore=api;
 })(typeof window!=='undefined'?window:globalThis);

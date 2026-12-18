@@ -13,7 +13,7 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
  class World{
   constructor(canvas,state){if(rendererFailure)throw Error('WebGL not supported');world=this;this.camera={attachControl(){},detachControl(){}};this.scene={executeWhenReady:f=>f()};this.rebuild(state);}
   rebuild(state){this.state=state;this.visuals=new Map(state.entities.map(e=>[e.id,{root:{position:{x:e.x,y:.6,z:e.z}}}]));}
-  addEntity(e){this.visuals.set(e.id,{root:{position:{x:e.x,y:.6,z:e.z}}});}removeEntity(id){this.visuals.delete(id);}moveEntity(e){this.addEntity(e);}refreshPlant(){}refreshTerrain(){}updateClimate(){}showBrush(p){if(!p)this.ghostVisible=false;}showPreview(){this.ghostVisible=true;this.previewed=true;this.previewCalls=(this.previewCalls||0)+1;}resize(){}resetCamera(){}frameSeedling(e){this.bloom=e.id;}mist(){}setGraphics(){}focusEntity(){}lookCloser(id){this.closeup=id;}setGlassVisible(v){this.glass=v;}canPlacePlant(){return{ok:true};}canPlaceObject(){return{ok:true};}reducedMotion(){return this.state.motion==='reduced';}performanceReport(){return'60 fps';}pointAt(x,z){this.pickCalls=(this.pickCalls||0)+1;return{x,y:.6,z};}pickBranch(){return 3;}pickEntity(x,z){return this.state.entities.find(e=>Math.hypot(e.x-x,e.z-z)<.1)?.id??null;}
+  addEntity(e){this.visuals.set(e.id,{root:{position:{x:e.x,y:.6,z:e.z}}});}removeEntity(id){this.visuals.delete(id);}moveEntity(e){this.addEntity(e);}refreshPlant(){}refreshTerrain(){}updateClimate(){}showBrush(p){if(!p)this.ghostVisible=false;}showPreview(){this.ghostVisible=true;this.previewed=true;this.previewCalls=(this.previewCalls||0)+1;}resize(){}resetCamera(){this.closeup=false;this.closeupId=null;}frameSeedling(e){this.bloom=e.id;}mist(){}setGraphics(){}focusEntity(){}lookCloser(id){this.closeup=id;this.closeupId=id;}setGlassVisible(v){this.glass=v;}canPlacePlant(){return{ok:true};}canPlaceObject(){return{ok:true};}reducedMotion(){return this.state.motion==='reduced';}performanceReport(){return'60 fps';}pointAt(x,z){this.pickCalls=(this.pickCalls||0)+1;return{x,y:.6,z};}pickBranch(){return 3;}pickEntity(x,z){return this.state.entities.find(e=>Math.hypot(e.x-x,e.z-z)<.1)?.id??null;}
  }
  const waiting=Object.assign(new Bus(),{state:'installed',messages:[],postMessage(m){this.messages.push(m);}}),registration=Object.assign(new Bus(),{waiting:null,installing:null,checks:0,async update(){this.checks++;if(this.releaseReady)this.waiting=waiting;}}),sw=Object.assign(new Bus(),{controller:{},register:async()=>registration,ready:Promise.resolve({active:{}})}),location={reloads:0,reload(){this.reloads++;}};
  for(const element of document.querySelectorAll('button,select,input,canvas'))element.focus=()=>{document.activeElement=element;element.dispatchEvent(new window.Event('focusin',{bubbles:true}));};
@@ -289,5 +289,38 @@ async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
  assert.equal(wallet.$('[data-world-action=refill]'),guideAction);
  assert(guideAction.disabled);
  assert.match(wallet.$('.seed-supply strong').textContent,/20 seeds/);
+ for(const width of [390,1140]){
+  const first=await app({width,noSavedWorld:true});
+  assert(first.$('#myPlants').hidden);
+  first.click('#stepAction');first.click('#stepAction');
+  const sprout=first.world.state.entities.at(-1);
+  assert.equal(sprout.origin,'player');
+  assert.match(first.$('#toast').textContent,/Moss planted −3/);
+  assert(!first.$('#myPlants').hidden);
+  first.click('#myPlants');
+  assert(first.$('#plantsDialog').open);
+  assert.equal(first.$('#plantList button').dataset.visit,String(sprout.id));
+  assert.match(first.$('#plantList button').textContent,/moisture/);
+  first.click('#plantList button');
+  assert.equal(first.world.closeupId,sprout.id);
+  assert.equal(first.$('#stepAction').textContent,'Full garden');
+  first.click('#stepAction');assert.equal(first.world.closeupId,null);
+  const finished=C.generate();finished.mission=C.MISSIONS.length;
+  const saved=new Map([[S.KEY,JSON.stringify(finished)]]);
+  const post=await app({width,existingData:saved});
+  assert.equal(post.$('#stepAction').textContent,'Garden plans');
+  post.click('#stepAction');assert(!post.$('#designs').hidden);
+  post.click('[data-plan="0"]');
+  assert.equal(post.world.state.stats.plan,0);
+  assert.match(post.$('#stepAction').textContent,/Plant here/);
+  post.click('#stepAction');
+  assert.equal(post.world.state.entities.at(-1).type,'flower');
+  assert.equal(C.gardenPlans(post.world.state)[0].count,1);
+  const reloadedPlan=await app({width,existingData:saved});
+  assert.equal(reloadedPlan.world.state.stats.plan,0);
+  reloadedPlan.click('#myPlants');reloadedPlan.click('[data-plan="0"]');
+  assert.equal(reloadedPlan.world.state.stats.plan,undefined);
+  assert.equal(reloadedPlan.$('#stepAction').textContent,'Garden plans');
+ }
  console.log('Passed: production phone DOM controls, touch placement, trimming/Undo/regrowth, glass/motion/preview settings, persistent save errors/export/retry, dated restore, deferred/manual updates, and save-before-update consent.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

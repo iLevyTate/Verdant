@@ -152,6 +152,41 @@
  .kit .element-art,.kit .element-art>svg {height:46px}
 }
 
+/* Personal plantings and optional collections */
+#myPlants:not([hidden]),#newSprout:not([hidden]){
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;vertical-align:middle;
+ min-height:34px;padding:5px 12px;color:#29492e;background:#fbfff4;
+ border:1px solid #aec29e;border-radius:22px;font-size:13px;font-weight:600;pointer-events:auto
+}
+#myPlants svg{width:17px;height:17px}
+#myPlants:hover,#plantList button:hover{background:#ecf5de}
+#myPlants[hidden],#newSprout[hidden],.ui-hidden #newSprout,#plantsDialog [hidden]{display:none!important}
+#newSprout:not([hidden]){
+ position:absolute;inset:0 auto auto 0;z-index:6;min-height:42px;box-shadow:0 2px 10px #1e422339;
+ color:#fff;background:#365c3c;border-color:#f6ffeb;white-space:nowrap
+}
+#newSprout::after{content:"";position:absolute;top:100%;left:calc(50% - 6px);border:6px solid transparent;border-top-color:#365c3c}
+#plantsDialog{
+ width:min(520px,calc(100vw - 24px));max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;
+ padding:clamp(18px,5vw,32px);color:#29432f;background:#fcfdf7;border:1px solid #d6e2cd;border-radius:22px
+}
+#plantsDialog .dialog-close{position:sticky;float:right;top:0;background:#eff4e9;color:#335a38;z-index:1}
+#plantsDialog h2{font-size:26px;margin:0 42px 6px 0}
+#plantsDialog h3{font-size:17px;margin:19px 0 6px}
+#plantsDialog p,#lastReward,#plantsDialog small{display:block;font-size:14px;line-height:1.45;color:#4f664d;margin:3px 0 0}
+#lastReward{padding:10px 14px;border-radius:12px;background:#eaf2df;margin:12px 0}
+#plantsDialog strong{font-size:15px;font-weight:650}
+#plantList button,#planList article{
+ display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;width:100%;
+ padding:10px 0;color:inherit;text-align:left;border-top:1px solid #dae4d3
+}
+#plantList button>span svg,#planList span svg{display:block;width:56px;height:48px}
+#plantList button>svg{width:18px;height:18px;margin-right:4px}
+#planList article{align-items:start;grid-template-columns:56px 1fr;padding:14px 0}
+#planList article:first-child{margin-top:12px}
+#planList button{grid-column:2;justify-self:start;min-height:44px;padding:8px 16px;background:#365c3c;color:white;border-radius:14px;font-size:14px}
+#plantsDialog button:focus-visible,#newSprout:focus-visible,#myPlants:focus-visible{outline:3px solid #bf842c;outline-offset:2px}
+
 /* Practice shares the 3D canvas. Only the lesson and its pin receive input. */
 #gardenActions #playDemo {padding:7px 10px;white-space:nowrap}
 #helpDialog #helpDemo {margin:14px auto;background:#28543e;color:#fffef3;font-size:15px;min-height:46px}
