@@ -16,6 +16,14 @@ Choose **Try moss** in a new woodland or **Try succulent** in a desert. The leaf
 
 The journal shows your next action. On phones, look just above the bottom controls. Progress carries over between chapters, so a habitat you discovered early still counts later. Self-sustaining care is the default and you can leave at any time. For unlimited planting, tap the seed balance and switch to **Free build**.
 
+After planting, tap **View** on the sprout or open **My plants** beneath the garden name. Choose a specimen to see its growth, seed readiness and soil moisture. **Full garden** brings you back. The guided harvest picks only enough ripe plants to meet the chapter goal when possible, starting with your own. You can still harvest everything from the seed balance. **My plants** also lists your latest chapter and discovery rewards for this session.
+
+After chapter eight, choose **Garden plans** to try any of three collections for your biome. Existing plantings count. You can switch plans or stop following one at any time without losing plants. There is no deadline.
+
+### How the garden changes
+
+The garden clock controls growth and weather even when the display stays in daylight. Passing clouds soften the light, and wind moves the leaves, falling rain and pond surface in the same direction. Soil loses water through evaporation and plant uptake. Shade slows evaporation, and roots take up less water as the soil dries. These relationships draw on [FAO’s overview of soil and water](https://www.fao.org/4/S2022E/s2022e02.htm). The rates are tuned for a forgiving, accelerated game and have no real-world watering units.
+
 **Unwind** hides the editing controls. On phones it’s in **Tools**. On a keyboard, press **H** to enter and **Esc** to return. Slow orbit and sound are optional. Dragging stops the orbit, and reduced motion keeps the camera still. With sound enabled, rain, planting and discoveries have soft audio cues.
 
 New gardens have a revised planting layout and graded pond banks in woodland and rainforest. Existing saves keep their terrain and specimens. Rain now lands on soil or water, pond impacts create ripples, and runoff transfers moisture between cells according to their area. These are simplified game simulations.

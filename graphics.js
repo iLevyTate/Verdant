@@ -16,13 +16,14 @@
     const engine=world.engine,s=world.scene,headless=engine instanceof B.NullEngine;s.metadata??={};s.metadata.verdantSurfaceDetail=quality!=='performance';world.renderDirty=true;
     if(world.pipeline){world.pipeline.dispose();world.pipeline=null;}if(world.ambientOcclusion){world.ambientOcclusion.dispose();world.ambientOcclusion=null;}
     world.setupReflections?.(quality);world.graphicsMode=quality;world.renderTier=quality==='performance'?'performance':quality==='cinematic'?'cinematic':'balanced';
+    world.detailBudget=1;
     if(headless)return;if(B.KhronosTextureContainer2&&document.baseURI){const base=new URL('vendor/ktx2/',document.baseURI);Object.assign(B.KhronosTextureContainer2.URLConfig,{jsDecoderModule:new URL('decoder.js',base).href,jsMSCTranscoder:new URL('msc_basis_transcoder.js',base).href,wasmMSCTranscoder:new URL('msc_basis_transcoder.wasm',base).href});}if(!world.sceneInstrumentation&&B.SceneInstrumentation){world.sceneInstrumentation=new B.SceneInstrumentation(s);world.sceneInstrumentation.captureFrameTime=true;world.engineInstrumentation=new B.EngineInstrumentation(engine);world.engineInstrumentation.captureGPUFrameTime=!!engine.getCaps().timerQuery;world.engineInstrumentation.captureShaderCompilationTime=true;}
     const phone=window.innerWidth<900,pixelRatio=window.devicePixelRatio||1,cap=quality==='performance'?1:quality==='cinematic'?2:phone?1.55:1.8;world.baseHardwareScale=1/Math.max(1,Math.min(pixelRatio,cap));world.performanceState=null;engine.setHardwareScalingLevel(world.baseHardwareScale);
     if(!s.environmentTexture){const env=B.CubeTexture.CreateFromPrefilteredData('assets/studio.env',s);env.name='bundled studio light';env.rotationY=.8;s.environmentTexture=env;s.environmentIntensity=.65;}
     s.imageProcessingConfiguration.toneMappingEnabled=true;s.imageProcessingConfiguration.toneMappingType=B.ImageProcessingConfiguration.TONEMAPPING_ACES;s.imageProcessingConfiguration.exposure=1.17;s.imageProcessingConfiguration.contrast=1.09;
     let p;try{p=new B.DefaultRenderingPipeline('verdant rendering',true,s,[world.camera]);p.fxaaEnabled=true;p.samples=quality==='cinematic'&&engine.webGLVersion>1?4:1;p.bloomEnabled=false;p.bloomThreshold=.94;p.bloomWeight=.10;p.bloomKernel=32;p.bloomScale=.4;p.sharpenEnabled=quality==='cinematic';if(p.sharpenEnabled){p.sharpen.edgeAmount=.12;p.sharpen.colorAmount=1;}world.pipeline=p;}catch(error){p?.dispose();world.pipeline=null;s.imageProcessingConfiguration.applyByPostProcess=false;console.info('Post-processing is unavailable; keeping the base renderer.');}
     if(quality==='cinematic'&&engine.webGLVersion>1&&B.SSAO2RenderingPipeline.IsSupported){try{const ao=new B.SSAO2RenderingPipeline('soft habitat occlusion',s,{ssaoRatio:.5,blurRatio:.5},[world.camera]);ao.radius=.45;ao.totalStrength=.85;ao.expensiveBlur=false;ao.samples=8;world.ambientOcclusion=ao;}catch(error){console.info('Ambient occlusion is unavailable; keeping the main renderer.');}}
-    world.shadow.getShadowMap().resize(quality==='cinematic'?2048:quality==='performance'?512:1024);world.shadow.blurKernel=quality==='performance'?12:24;if(engine.webGLVersion>1){world.shadow.usePercentageCloserFiltering=true;world.shadow.filteringQuality=quality==='cinematic'?B.ShadowGenerator.QUALITY_HIGH:B.ShadowGenerator.QUALITY_MEDIUM;}engine.resize();
+    world.shadow.getShadowMap().resize(quality==='cinematic'?2048:quality==='performance'?512:1024);world.shadow.getShadowMap().refreshRate=quality==='performance'?3:1;world.shadow.blurKernel=quality==='performance'?12:24;if(engine.webGLVersion>1){world.shadow.usePercentageCloserFiltering=true;world.shadow.filteringQuality=quality==='cinematic'?B.ShadowGenerator.QUALITY_HIGH:B.ShadowGenerator.QUALITY_MEDIUM;}engine.resize();
   }
   function adapt(world,dt){
     if(world.state.graphics!=='auto'||world.engine instanceof B.NullEngine||!Number.isFinite(dt)||dt<=0||dt>.25||document.hidden)return;
@@ -30,8 +31,29 @@
     p.average+=(dt-p.average)*.07;p.warmup+=dt;if(p.warmup<2)return;
     p.slow=p.average>(world.state.batteryMode?.036:.022)?p.slow+dt:0;p.fast=p.average<.020?p.fast+dt:0;
     const current=engine.getHardwareScalingLevel();
-    if(p.slow>=3){if(world.frameStats?.animation>9){world.detailBudget=Math.max(.55,(world.detailBudget||1)*.85);world.refreshDetail?.();}const next=Math.min(Math.max(base,1.35),current*1.12);if(next>current+.005)engine.setHardwareScalingLevel(next);p.slow=p.fast=0;}
-    else if(p.fast>=10){const next=Math.max(base,current/1.08);if(next<current-.005)engine.setHardwareScalingLevel(next);p.slow=p.fast=0;}
+    if(p.slow>=3||p.fast>=10){
+      const slow=p.slow>=3,shadow=world.shadow?.getShadowMap();
+      const next=slow?Math.min(Math.max(base,1.35),current*1.12):Math.max(base,current/1.08);
+      // Reduce the shadow pass first on slow GPUs. Restore it along with
+      // image resolution after sustained headroom. The saved preset stays Auto.
+      if(shadow){
+        const rate=slow?(p.average>.045?3:2):1;
+        if(rate!==shadow.refreshRate)shadow.refreshRate=rate;
+        const size=rate===3?512:1024;
+        if(shadow.getSize().width!==size){
+          shadow.resize(size);
+          shadow.resetRefreshCounter();
+        }
+      }
+      if(Math.abs(next-current)>.005)engine.setHardwareScalingLevel(next);
+      const budget=world.detailBudget||1;
+      const target=slow?Math.max(.65,budget*.85):Math.min(1,budget*1.12);
+      if(Math.abs(target-budget)>.002){
+        world.detailBudget=target;
+        world.refreshDetail?.();
+      }
+      p.slow=p.fast=0;
+    }
   }
   // With post-processing, every pixel passes through exposure, tone mapping,
   // display gamma and contrast once. stageColor solves for the scene value that

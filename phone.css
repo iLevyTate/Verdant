@@ -126,7 +126,11 @@
   .phone-context #gardenActions {gap:4px}
   .phone-context:has(#cancelSite:not([hidden])) #gardenActions {flex:1 1 180px}
   .phone-context:has(#cancelSite:not([hidden])) .phone-tool-caption {flex:1 1 130px}
-  .app-shell .world-toast,.world-toast {bottom:auto;top:calc(60px + env(safe-area-inset-top))}
+  .app-shell .world-toast,.world-toast {bottom:auto;top:calc(146px + env(safe-area-inset-top));width:max-content;max-width:calc(100vw - 38px)}
+  .app-shell .world-heading #myPlants:not([hidden]){min-height:42px;margin-left:8px}
+  .world-heading:has(#myPlants:not([hidden])) :is(#seedLabel,.tiny-divider){display:none}
+  .world-heading .world-biome{vertical-align:middle}
+  #plantsDialog .dialog-close{width:44px;height:44px}
   body .app-shell .world-toast.visible {background:var(--phone-surface);color:var(--phone-ink)}
 }
 @media (max-width:370px),(max-width:900px) and (orientation:landscape) and (max-height:549px) {
