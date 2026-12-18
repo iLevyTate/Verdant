@@ -42,9 +42,11 @@
   #returnNote{top:calc(env(safe-area-inset-top) + 66px)}
 }
 @media(prefers-reduced-motion:reduce){#quietControls{transition:none}}
-#siteHalo:not([hidden]){
+:is(#siteHalo,#demoHalo):not([hidden]){
   position:absolute;left:0;top:0;z-index:5;pointer-events:none;
   border-radius:50%;border:1.5px dashed #ffffdf;box-sizing:border-box;
   box-shadow:0 0 2px 1px #25431d65,inset 0 0 3px #25431d80;
 }
 .ui-hidden #siteHalo{display:none}
+#demoDialog #demoHalo{z-index:0}
+#demoDialog #demoPin,#demoDialog #demoCard{z-index:1}

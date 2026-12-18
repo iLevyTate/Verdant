@@ -163,13 +163,17 @@ class TerrariumWorld{
   this.rain=[];const rm=this.material('little raindrops','#b5d8ca',.65);rm.emissiveColor=color('#7caeaa').scale(.25);this.rainSource=B.MeshBuilder.CreateCylinder('raindrop source',{height:.18,diameter:.016,tessellation:4},s);this.rainSource.material=rm;this.rainSource.isPickable=false;this.rainSource.isVisible=false;for(let j=0;j<65;j++){const drop=this.rainSource.createInstance('rain '+j);drop.isPickable=false;drop.isVisible=false;this.rain.push(drop);}
  }
  template(type,variant,detail=null){const level=detail||(this.state.graphics==='cinematic'?'cinematic':this.state.graphics==='performance'?'performance':'overview'),key=type+variant+'-'+this.state.graphics+'-'+level;if(!this.templates[key])this.templates[key]=root.VerdantBotany?.build(type,variant,this.scene,level)||buildModel(type,variant,this.scene,this.mat);return this.templates[key];}
- qualityFor(e,current=null){if(this.state.graphics==='cinematic')return'cinematic';if(this.state.graphics==='performance')return'performance';if(this.closeupId===e.id)return'cinematic';
+ qualityFor(e,current=null){if(this.state.graphics==='cinematic')return'cinematic';if(this.state.graphics==='performance')return'performance';
+  // Practice frames a single shoot. Zooming the camera must not rebuild
+  // the whole background at close-up detail, or leave the shoot blurry.
+  if(this.growthView)return e.id===this.growthView.id?'cinematic':'overview';
+  if(this.closeupId===e.id)return'cinematic';
   // A close-up radius describes the subject alone. Distant neighbours
   // should stay at garden detail instead of all rebuilding in Cinematic.
   const distance=this.closeupId?Math.hypot(e.x-this.camera.target.x,e.z-this.camera.target.z):0;
   if(distance>2.5)return'overview';
   const height=e.type==='tree'?2.3:e.type==='cactus'?1.6:e.type==='moss'?.3:1.1,pixels=height*e.scale*Math.max(.4,e.growth||1)*this.engine.getRenderHeight()*this.camera.viewport.height/(2*Math.tan(this.camera.fov/2)*Math.max(.7,this.camera.radius,distance))*(this.detailBudget||1);if(current==='cinematic'&&pixels>185||pixels>240)return'cinematic';if(current==='medium'&&pixels>75||pixels>115)return'medium';return'overview';}
- refreshDetail(){for(const v of [...this.visuals.values()]){const detail=this.qualityFor(v.entity,v.detail);if(detail===v.detail)continue;const growth=v.displayGrowth;this.disposeVisual(v);const next=this.addEntity(v.entity,detail);if(!next)continue;next.displayGrowth=growth;if(C.ELEMENTS[next.entity.type].category==='plants')this.updatePlant(next);}this.refreshReflectionList();this.renderDirty=true;}
+ refreshDetail(){for(const v of [...this.visuals.values()]){const detail=this.qualityFor(v.entity,v.detail);if(detail===v.detail)continue;const growth=v.displayGrowth;this.disposeVisual(v);const next=this.addEntity(v.entity,detail);if(!next)continue;next.displayGrowth=growth;next.emerging=v.emerging;next.bloom=v.bloom;if(C.ELEMENTS[next.entity.type].category==='plants')this.updatePlant(next);}this.refreshReflectionList();this.renderDirty=true;}
 
  rebuild(state){
   this.raining=0;this.contactKey=null;this.growthView=null;this.wilds?.reset();this.splash=null;
@@ -178,13 +182,15 @@ class TerrariumWorld{
  }
  // Keep the root and full bloom in frame without zooming as the seedling grows.
  frameSeedling(e){
+  if(this.growthView?.id!==e.id)this.detailCameraRadius=null;
   this.growthView=e;
   const camera=this.camera,aspect=this.engine.getAspectRatio(camera);
   this.setGlassVisible(false);
-  camera.setTarget(new V(e.x,C.heightAt(e.x,e.z,this.state)+.35,e.z),false,false,true);
+  camera.setTarget(new V(e.x,C.heightAt(e.x,e.z,this.state)+.43,e.z),false,false,true);
   camera.lowerRadiusLimit=.7;
   camera.beta=.74;
-  camera.radius=2.35/Math.min(1,aspect);
+  // In wide and near-square viewports, leave room above the mature petals.
+  camera.radius=Math.max(2.32,1.94/Math.min(1,aspect));
   this.renderDirty=true;
  }
  buildTerrain(){
@@ -478,7 +484,16 @@ void main(){
    const v=this.visuals.get(e.id);
    if(!v)continue;
    const last=v.displayGrowth??e.growth;
-   v.displayGrowth=reduced||Math.abs(e.growth-last)<.0001?e.growth:last+(e.growth-last)*(1-Math.exp(-delta*(v.emerging?2.4:10)));
+   if(v.bloom&&!reduced){
+    // Ease the accelerated practice bloom from its last displayed size.
+    // Rendering never changes ripeness, the clock or the player's save.
+    const u=C.clamp((v.bloom.elapsed+=effectDelta)/1.65);
+    v.displayGrowth=v.bloom.from+(e.growth-v.bloom.from)*u*u*(3-2*u);
+    if(u===1)v.bloom=null;
+   }else{
+    v.bloom=null;
+    v.displayGrowth=reduced||Math.abs(e.growth-last)<.0001?e.growth:last+(e.growth-last)*(1-Math.exp(-delta*(v.emerging?2.4:10)));
+   }
    if(v.emerging&&Math.abs(e.growth-v.displayGrowth)<.01)v.emerging=false;
    // Wind and touch run in the vertex shader. A resting plant needs no
    // new geometry, growth uniforms or world matrix between simulation ticks.
@@ -519,7 +534,15 @@ void main(){
       if(j>=amount*this.rain.length)continue;
       const angle=Math.random()*TAU,r=Math.sqrt(Math.random())*Math.min(4.72,C.vesselRadius(spec.top,s)-.14);
       drop.position.set(Math.cos(angle)*r*spec.x,spec.top+.1+Math.random()*1.15,Math.sin(angle)*r*spec.z);
+      // Aim part of the practice mist over the plant in the close-up.
+      // Reuse the existing drops and the same collision/drag simulation.
+      if(shower&&this.growthView&&j%4===0){
+        const p=this.growthView,span=.58*Math.sqrt(Math.random());
+        drop.position.x=p.x+span*Math.cos(angle);
+        drop.position.z=p.z+span*Math.sin(angle);
+      }
       drop.fallSpeed=1.4+Math.random()*2.2;
+      drop.scaling.x=drop.scaling.z=shower?.68:1;
       drop.dripping=false;
       drop.isVisible=true;
     }
@@ -537,7 +560,7 @@ void main(){
     drop.position.z+=dz*dt;
     drop.rotation.z=Math.atan2(dx,drop.fallSpeed);
     drop.rotation.x=-Math.atan2(dz,Math.hypot(drop.fallSpeed,dx));
-    drop.scaling.y=drop.fallSpeed/7;
+    drop.scaling.y=drop.fallSpeed*(shower?.073:1/7);
     const {x,y,z}=drop.position;
     if(!C.insideFootprint(x,z,s,.08)||Math.hypot(x/spec.x,z/spec.z)>C.vesselRadius(y,s)-.04){drop.isVisible=false;continue;}
     const bed=C.heightAt(x,z,s);
@@ -620,6 +643,11 @@ void main(){
  plantNear(x,z,radius){for(const v of this.visuals.values()){const e=v.entity;if(C.ELEMENTS[e.type].category==='plants'&&Math.hypot(e.x-x,e.z-z)<radius+.6*(e.scale||1))return v;}return null;}
  brushFoliage(p){const t=this.touch||(this.touch={x:0,z:0,value:0,velocity:0,target:0});if(!p||this.reducedMotion()){t.target=0;return;}const near=this.plantNear(p.x,p.z,.5);t.target=near?.55:0;if(near||Math.abs(t.value)<.03){t.x=p.x;t.z=p.z;}this.renderDirty=true;}
  nudge(id,strength=1){const e=this.state.entities.find(e=>e.id===id);if(!e||C.ELEMENTS[e.type]?.category!=='plants'||this.reducedMotion())return;const t=this.touch||(this.touch={x:0,z:0,value:0,velocity:0,target:0}),a=Math.random()*TAU;t.x=e.x+Math.cos(a)*.3;t.z=e.z+Math.sin(a)*.3;t.velocity+=5*strength;this.renderDirty=true;}
+ bloomSeedling(id){
+  const v=this.visuals.get(id);
+  if(!v||this.growthView?.id!==id||this.reducedMotion())return;
+  v.bloom={from:v.displayGrowth??v.entity.growth,elapsed:0};
+ }
  sprout(id){const v=this.visuals.get(id);if(!v||this.reducedMotion())return;v.displayGrowth=(v.entity.growth||.2)*.12;v.emerging=true;this.nudge(id,.45);}
  pointAt(clientX,clientY){const rect=this.canvas.getBoundingClientRect();const hit=this.scene.pick(clientX-rect.left,clientY-rect.top,m=>m===this.terrain);if(!hit?.hit)return null;hit.pickedPoint.y=C.heightAt(hit.pickedPoint.x,hit.pickedPoint.z,this.state);return hit.pickedPoint;}
  showBrush(p,type,radius){this.renderDirty=true;if(!p){this.brush.isVisible=false;if(this.preview)this.preview.isVisible=false;if(this.matureGhost)this.matureGhost.isVisible=false;return;}this.brush.isVisible=true;const r=['raise','lower','smooth','pond'].includes(type)?radius:.38;this.brush.scaling.set(r*2.5,1,r*2.5);this.brush.position.set(p.x,Math.max(p.y??C.heightAt(p.x,p.z,this.state),this.state.water)+.025,p.z);}
@@ -630,7 +658,7 @@ void main(){
   const view=new B.Viewport(v.x,h-v.y-v.height,v.width,v.height);
   const point=new V(e.x,C.heightAt(e.x,e.z,this.state)+.045,e.z);
   const p=V.Project(point,B.Matrix.IdentityReadOnly,this.scene.getTransformMatrix(),view);
-  if(canopy&&this.matureGhost?.isVisible&&this.brush.isVisible){
+  if(canopy&&this.brush.isVisible&&(e.type==='raise'||this.matureGhost?.isVisible)){
     // Project the same world-space radius as the ground brush. The pin and
     // footprint stay legible when a slope hides the lower half of the brush.
     const radius=this.brush.scaling.x*.4,a=this.camera.alpha;

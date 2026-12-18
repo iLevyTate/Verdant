@@ -10,9 +10,11 @@ A mobile-first, procedural 3D terrarium game. Build a planted landscape with soi
 
 ## Start playing
 
-**Play demo** opens a practice garden. Find a spot, plant a wildflower, mist it and harvest its seeds. Use **Back** to repeat a step or **Exit demo** to return at any time. Practice never spends your seeds or changes your saved garden. Replay it from **How to play** (the question mark) or **Tools → Play demo** on a phone.
+**Play demo** opens a practice garden. Find a spot, plant a wildflower, mist it and harvest its seeds. Use **Back** to repeat a step or **Exit demo** to return at any time. Practice never spends your seeds or changes your saved garden. For a first visit, the last demo button previews a free spot in your own world. Use **Plant here** or the leaf pin to confirm, or cancel without spending seeds. Replay it from **How to play** (the question mark) or **Tools → Play demo** on a phone.
 
-Choose **Try moss** in a new woodland or **Try succulent** in a desert. The leaf pin marks an open spot. Shuffle to see alternatives or cancel to keep exploring. **Plant here** spends the displayed seeds. To pick your own plant, choose it in **Build** and tap soil, or use **Find a spot**. Each suggestion considers local moisture, light, discoveries, roots and room to grow inside the glass.
+Choose **Try moss** in a new woodland or **Try succulent** in a desert. The leaf pin marks an open spot. Shuffle to see alternatives or cancel to keep exploring. **Plant here** spends the displayed seeds. To pick your own plant, choose it in **Build** and tap soil, or use **Find a spot**. Each suggestion considers local moisture, light, discoveries, roots and room to grow inside the glass. The phone view shows a short planting tip alongside current light and moisture. Passing showers dim the meter without changing a plant’s usual sunlight preference.
+
+For the soil chapter, **Raise soil** marks an open patch when one is available. Shuffle or cancel for free. Choose **Raise here** or the mountain pin to make a hill, or tap the soil yourself. Undo restores the landscape and keeps chapter credit. The regular terrain brushes are still available in **Build**.
 
 The journal shows your next action. On phones, look just above the bottom controls. Progress carries over between chapters, so a habitat you discovered early still counts later. Self-sustaining care is the default and you can leave at any time. For unlimited planting, tap the seed balance and switch to **Free build**.
 
