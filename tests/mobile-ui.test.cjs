@@ -184,6 +184,26 @@ async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
  // A soil stroke commits its entire path once, including work after the first stamp.
  const soilApp=await app(),beforeSoil=JSON.stringify(soilApp.world.state.heights);soilApp.click('.tabs [data-category=terrain]');soilApp.click('[data-element=raise]');
  const soilPointer=(type,x)=>{const e=new soilApp.window.Event(type,{bubbles:true,cancelable:true});Object.assign(e,{isPrimary:true,button:0,pointerId:1,pointerType:'touch',clientX:x,clientY:1});soilApp.canvas.dispatchEvent(e);};
+ const onHide=await app({noSavedWorld:true});
+ const doc=onHide.canvas.ownerDocument;
+ onHide.click('.tabs [data-category=terrain]');onHide.click('[data-element=raise]');
+ for(const [type,clientX] of [['pointerdown',-4],['pointermove',4]]){
+   const unfinished=new onHide.window.Event(type,{bubbles:true,cancelable:true});
+   Object.assign(unfinished,{isPrimary:true,button:0,pointerId:1,pointerType:'touch',clientX,clientY:1});
+   onHide.canvas.dispatchEvent(unfinished);
+ }
+ doc.hidden=true;
+ doc.dispatchEvent(new onHide.window.Event('visibilitychange'));
+ const inBackground=JSON.parse(onHide.data.get(S.KEY));
+ assert.equal(inBackground.stats.sculpted,1,'switching apps finishes the gesture and records the chapter progress');
+ assert.deepEqual(inBackground.heights,onHide.world.state.heights);
+ const back=await app({existingData:onHide.data});
+ assert.equal(back.world.state.stats.sculpted,1);
+ assert.deepEqual(back.world.state.heights,inBackground.heights);
+ back.$('#sunlight').value='46';
+ back.$('#sunlight').dispatchEvent(new back.window.Event('input',{bubbles:true}));
+ back.canvas.ownerDocument.dispatchEvent(new back.window.Event('freeze'));
+ assert.equal(JSON.parse(back.data.get(S.KEY)).sun,.46,'freeze flushes a deferred light edit before the debounce timer');
  soilPointer('pointerdown',1);for(let i=0;i<40;i++)soilPointer('pointermove',1+i*.04);soilPointer('pointerup',2.6);const afterSoil=JSON.stringify(soilApp.world.state.heights);assert.notEqual(afterSoil,beforeSoil);assert.equal(JSON.stringify(JSON.parse(soilApp.data.get(S.KEY)).heights),afterSoil);soilApp.click('#undoBtn');assert.equal(JSON.stringify(soilApp.world.state.heights),beforeSoil);soilApp.click('#redoBtn');assert.equal(JSON.stringify(soilApp.world.state.heights),afterSoil,'Redo must restore the whole stroke');
  // Low supplies expose a usable action on the phone, even with no harvest.
  const barren=C.generate('seedless','woodland','journey');barren.entities=[];barren.nextId=1;barren.heights.fill(.6);barren.soil.fill(.6);barren.water=-.6;barren.seeds=0;barren.paused=true;
