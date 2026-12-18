@@ -17,4 +17,31 @@ const imported=new Storage();imported.setItem(S.KEY,'broken original');const rec
 class SilentStorage extends Storage{setItem(key,value){if(key!==this.ignore)super.setItem(key,value);}}
 for(const ignored of [S.KEY,S.BACKUP,S.CHECKPOINT]){const silent=new SilentStorage();silent.setItem(S.KEY,original);const verified=S.create(silent,C.validate);verified.load();silent.ignore=ignored;assert(!verified.save(updated).ok,'unconfirmed '+ignored+' writes must fail');assert.equal(silent.getItem(S.KEY),original);silent.ignore=null;assert(verified.save(updated).ok,'a confirmed retry must succeed');}
 const silentHistory=new SilentStorage();silentHistory.setItem(S.KEY,original);const historySaver=S.create(silentHistory,C.validate);historySaver.load();silentHistory.ignore=S.HISTORY;assert(!historySaver.createSnapshot(world).ok,'a silently discarded restore point must not report success');assert.equal(silentHistory.getItem(S.KEY),original);
+// A power loss or an unreadable primary must not cost the last planting.
+for(const broken of [null,'{bad']){
+ const device=new SilentStorage(),garden=C.generate(),writer=S.create(device,C.validate);
+ assert.equal(writer.load().status,'new');
+ assert(writer.save(garden).ok);
+ const site=C.plantingSites(garden,'moss')[0].e;
+ assert(C.place(garden,'moss',site.x,site.z,{rotation:site.rotation}).ok);
+ const committed=JSON.stringify(garden);
+ assert(writer.save(garden).mirrorSaved);
+ assert.equal(device.getItem(S.LATEST),committed);
+ if(broken===null)device.data.delete(S.KEY);else device.setItem(S.KEY,broken);
+ const reader=S.create(device,C.validate);
+ assert.equal(reader.load().status,'recovery');
+ assert.equal(device.getItem(S.KEY),broken,'never automatically overwrite the original');
+ assert(reader.restoreBackup().ok);
+ assert.equal(device.getItem(S.KEY),committed,'restore the last edit, not the revision before it');
+ if(broken)assert.equal(device.getItem(S.RECOVERY),broken);
+ const fresh=S.create(device,C.validate);
+ const reloaded=fresh.load().state;
+ assert.deepEqual(reloaded.entities,garden.entities);
+ assert.equal(reloaded.seeds,garden.seeds);
+ device.ignore=S.LATEST;
+ reloaded.seeds++;
+ const primary=fresh.save(reloaded);
+ assert(primary.ok&&!primary.mirrorSaved,'backup failures are reported independently of a verified primary');
+ assert.equal(device.getItem(S.KEY),JSON.stringify(reloaded));
+}
 console.log('Passed: stable existing save key, terrain/entities/progression/care preservation, update checkpoints, legacy migration, corrupted/future-save recovery, quota errors, backup-only recovery, and stale-tab conflict protection.');

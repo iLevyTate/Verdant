@@ -88,7 +88,7 @@ function requireEditing(){if(editingAllowed()&&!world?.contextLost)return true;t
 function saveFeedback(status,text){const label=$('#saveStatus');label.dataset.state=status;if(label.textContent!==text)label.textContent=text;$$('[data-settings-save-status]').forEach(e=>{e.dataset.state=status;if(e.textContent!==text)e.textContent=text;});}
 function save(announce=false,checkpoint=false,next=state){
   if(next===state){sealHistory();workspace?.savePreferences(state);}clearTimeout(saveTimer);lastSaveAttempt=performance.now();const result=saveStore.save(next,{checkpoint,manual:announce});
-  if(result.ok){lastSave=performance.now();saveProblemShown=false;$('#saveWarning').hidden=result.historySaved!==false&&!workspace?.preferenceError;if(workspace?.preferenceError)$('#saveWarningText').textContent='Your garden is saved, but device settings could not be confirmed. Retry saving or export a copy.';else if(result.historySaved===false)$('#saveWarningText').textContent='Your open garden is saved. Dated backups could not be added. Export a copy or free storage.';saveFeedback('saved','Saved on this device');if($('#lastSavedInfo'))$('#lastSavedInfo').textContent='Last saved '+new Date().toLocaleTimeString()+'.';if(announce)toast(workspace?.preferenceError?'Your garden is saved. Device settings need a retry.':'Your garden and settings are saved.');return true;}
+  if(result.ok){lastSave=performance.now();saveProblemShown=false;$('#saveWarning').hidden=result.historySaved!==false&&result.mirrorSaved!==false&&!workspace?.preferenceError;if(workspace?.preferenceError)$('#saveWarningText').textContent='Your garden is saved, but device settings could not be confirmed. Retry saving or export a copy.';else if(result.historySaved===false||result.mirrorSaved===false)$('#saveWarningText').textContent='Your garden is saved. There wasn’t room to confirm every backup. Export a copy or free storage.';saveFeedback('saved','Saved on this device');if($('#lastSavedInfo'))$('#lastSavedInfo').textContent='Last saved '+new Date().toLocaleTimeString()+'.';if(announce)toast(workspace?.preferenceError?'Your garden is saved. Device settings need a retry.':'Your garden and settings are saved.');return true;}
   $('#saveWarning').hidden=false;$('#saveWarningText').textContent=result.code==='conflict'?'Another tab saved a different world. Export this copy, then load the saved world to continue safely.':'Browser storage could not save your changes. Export a copy now, then retry saving.';$('#loadSavedCopy').hidden=result.code!=='conflict';
   saveFeedback('error',result.code==='conflict'?'Another tab changed this world':'Not saved · retry or export');
   if(announce||!saveProblemShown){toast(result.code==='conflict'?'Another tab saved this world. Export this copy or reload before saving.':'Saving is unavailable. Export your world before leaving.');saveProblemShown=true;}return false;
@@ -938,7 +938,21 @@ function bind(){
     if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.repeat){if(e.code==='Space')e.preventDefault();return;}
     if(e.code==='Space'){e.preventDefault();$('#pauseBtn').click();}else if(key==='m')doCare('mist');else if(key==='h')toggleUI();else if(key==='i')select('inspect');else if(key==='r')turn(Math.PI/4);else if(key==='+'||key==='=')buildSize(.1);else if(key==='-')buildSize(-.1);else if(/^[1-9]$/.test(e.key)){const type=items()[Number(e.key)-1];if(type)select(type);}
   });
-  window.addEventListener('pagehide',()=>{if(editingAllowed())save();workspace?.release();});window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});document.addEventListener('visibilitychange',()=>{if(document.hidden){save();if(ambient)ambient.context.suspend();}else{syncCare();refreshUI();if(ambient)ambient.context.resume();}});
+  // Mobile browsers can freeze the page immediately after hiding it.
+  // Commit a partial soil stroke (including chapter credit) and any
+  // debounced controls before relinquishing ownership of the garden.
+  function flushGarden(){
+    if(!editingAllowed())return;
+    if(stroke&&strokeChanged)finishStroke();
+    else save();
+  }
+  window.addEventListener('pagehide',()=>{flushGarden();workspace?.release();});
+  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+  document.addEventListener('freeze',flushGarden);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){flushGarden();if(ambient)ambient.context.suspend();}
+    else{syncCare();refreshUI();if(ambient)ambient.context.resume();}
+  });
 }
 function startupError(engineMissing=false){
   const loading=$('#loading'),hasOriginal=saveStore.raw()!==null,exportButton=hasOriginal?'<button data-export-original>Download saved world</button>':state?'<button data-export-world>Export starting world</button>':'';

@@ -105,9 +105,13 @@ Open `http://localhost:8080`. Installing npm dependencies is not required simply
 
 ## Install and play offline
 
-The primary website is **https://ilevytate.github.io/Verdant/** and opens directly into the app. Choose **Get app** in the top bar for installation instructions or **Download game files (.zip)**. The ZIP always comes from the current `main` branch and contains the complete app and its assets. Installation is also available in **Care & display**. Chrome and Edge can show their native prompt; the fallback panel explains iPhone/iPad, Android, and Mac installation. Wait for **Ready to play offline** before disconnecting. The verified shell is approximately 14.8 MiB, including the engine, original JPEG maps, compressed color maps and local decoders. Wait for its completion; previous release caches and gardens use additional origin storage. Installed and browser play use local device storage; use world export/import to transfer saves between hosts or devices.
+1. Open [Verdant](https://ilevytate.github.io/Verdant/) while connected. Use **Get app** for installation instructions or **Download game files (.zip)** for a copy of the current `main` branch. You can play offline in a supported browser without installing.
+2. Open **Care & display → Files & tools**. Wait for **Ready to play offline** and the verified file count before disconnecting. If a file is missing, reconnect and choose **Retry offline setup**. The game checks the files again when connectivity returns.
+3. Reopen the same link in the same browser on the same device. Your garden saves locally as you play, including when you switch apps. If the main save is missing or unreadable, use the recovery prompt to restore a verified backup.
 
-The service worker intercepts only the game's own static shell, not API routes, account data, downloads, or other projects on the same origin. Updates keep one complete release together until you choose **Update app**. Before committing runtime changes, run `npm run release:cache`. It fingerprints the complete offline game; `npm run check` rejects a stale fingerprint, so runtime updates cannot accidentally reuse the previous release cache unnoticed.
+Keep an **Export world** file before clearing site data, changing devices or switching browsers. Private sessions and some in-app browsers discard local storage when closed. If you see a save warning, retry saving or export your world before leaving.
+
+The offline download is about 15 MiB. Updates and garden backups need additional storage. The service worker verifies the game's static files against the release hashes and leaves downloads and unrelated URLs alone. A waiting update keeps its own files until it activates. After changing game files, run `npm run release:cache` before committing. `npm run check` rejects stale fingerprints.
 
 ## Mobile controls
 

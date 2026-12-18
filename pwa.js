@@ -1,8 +1,9 @@
 (function(){
   'use strict';
-  const APP_RELEASE='release-13f400649bc89a90';
+  const APP_RELEASE='release-fde0a9731adf1a19';
   let canEdit=!(typeof MessageChannel!=='undefined'&&navigator.serviceWorker?.controller?.postMessage),blockReason='';
   let promptEvent,registration,applyingUpdate=false,offlineReady=false,deferredWorker,needsReload=false,lastCheck=0,checking=false,checkMessage='',reloading=false;
+  let verifying=null,offlineText='Preparing offline play…';
   let hadController=!!navigator.serviceWorker?.controller;
   const $=s=>document.querySelector(s),all=s=>document.querySelectorAll(s);
   let installSeen=false;try{installSeen=localStorage.getItem('verdant-installed')==='true';}catch{}
@@ -13,8 +14,15 @@
   function status(){
     if(installed()){installSeen=true;try{localStorage.setItem('verdant-installed','true');}catch{}}
     all('[data-app-build]').forEach(e=>e.textContent='Build '+APP_RELEASE.replace('release-','')+(lastCheck?' · last check '+new Date(lastCheck).toLocaleTimeString():''));
-    const ready=updateReady(),text=installed()?'Installed · '+(navigator.onLine?'on your home screen':'playing offline'):offlineReady?(navigator.onLine?'Ready to play offline':'Playing offline'):'Connect once to prepare offline play';
-    all('[data-pwa-status]').forEach(e=>e.textContent=text);
+    const ready=updateReady();
+    const label=navigator.onLine===false?'Playing offline':'Ready to play offline';
+    const text=(offlineReady&&!verifying?label+' · ':'')+offlineText;
+    all('[data-pwa-status]').forEach(e=>{if(e.textContent!==text)e.textContent=text;});
+    all('[data-repair-offline]').forEach(e=>{
+      e.hidden=offlineReady||!navigator.serviceWorker||!window.isSecureContext||typeof MessageChannel==='undefined';
+      e.disabled=!!verifying||applyingUpdate||navigator.onLine===false;
+      e.textContent=verifying?'Checking files…':'Retry offline setup';
+    });
     all('[data-get-app]').forEach(e=>{e.hidden=installed();});
     all('[data-install-app]').forEach(e=>{e.hidden=installed()||(e.hasAttribute('data-native-install')&&!promptEvent);e.textContent=promptEvent?'Install Verdant':'Install / add to home screen';});
     all('[data-update-app]').forEach(e=>{e.hidden=!ready&&!applyingUpdate;e.disabled=applyingUpdate;e.textContent=applyingUpdate?'Updating…':'Save & update now';});
@@ -24,7 +32,74 @@
     all('[data-update-status]').forEach(e=>e.textContent=applyingUpdate?'Saving your world and applying the update…':ready?'An update is ready. Update now or keep playing.':checkMessage||'Updates are checked automatically. You can also check here.');
     document.body?.classList?.toggle('has-update',ready);
   }
-  async function refreshClients(){const controller=navigator.serviceWorker?.controller;if(typeof MessageChannel==='undefined'||!controller?.postMessage){canEdit=true;return true;}try{const answer=await new Promise((resolve,reject)=>{const channel=new MessageChannel(),timer=window.setTimeout(()=>{channel.port1.close();reject(Error('timeout'));},4000);channel.port1.onmessage=e=>{window.clearTimeout(timer);channel.port1.close();resolve(e.data);};controller.postMessage({type:'CLIENT_HELLO',protocol:4,release:APP_RELEASE},[channel.port2]);});canEdit=answer.canEdit===true;offlineReady=answer.offlineReady===true;blockReason=canEdit?'':'An earlier Verdant tab is still open. Export its changes, then close or update it.';}catch{canEdit=false;blockReason='Release safety could not be checked. Reconnect and retry.';}window.dispatchEvent(new Event('verdant:release-status'));status();return canEdit;}
+  function askWorker(worker,message,timeout){
+    return new Promise((resolve,reject)=>{
+      const channel=new MessageChannel();
+      const timer=window.setTimeout(()=>{
+        channel.port1.close();
+        reject(Error('Worker response timed out'));
+      },timeout);
+      channel.port1.onmessage=event=>{
+        window.clearTimeout(timer);
+        channel.port1.close();
+        resolve(event.data);
+      };
+      worker.postMessage({...message,release:APP_RELEASE},[channel.port2]);
+    });
+  }
+
+  // Editing only needs a short release handshake. File verification and
+  // network retries are independent of saving and never hold up a launch.
+  async function refreshClients(){
+    const controller=navigator.serviceWorker?.controller;
+    if(typeof MessageChannel==='undefined'||!controller?.postMessage){canEdit=true;return true;}
+    try{
+      const answer=await askWorker(controller,{type:'CLIENT_HELLO',protocol:4,separateCheck:true},4000);
+      if(controller!==navigator.serviceWorker.controller)return canEdit;
+      canEdit=answer.canEdit===true;
+      blockReason=canEdit?'':'An earlier Verdant tab is still open. Export its changes, then close or update it.';
+    }catch{
+      if(controller!==navigator.serviceWorker.controller)return canEdit;
+      canEdit=false;
+      blockReason='Release safety could not be checked. Reopen the game or retry.';
+    }
+    window.dispatchEvent(new Event('verdant:release-status'));
+    status();
+    return canEdit;
+  }
+
+  async function checkOffline(){
+    const worker=navigator.serviceWorker?.controller;
+    if(!worker?.postMessage||typeof MessageChannel==='undefined'||applyingUpdate)return;
+    if(verifying===worker)return;
+    verifying=worker;
+    offlineText='Checking the offline copy…';
+    status();
+    try{
+      const answer=await askWorker(worker,{type:'CHECK_OFFLINE',repair:navigator.onLine!==false},45000);
+      if(worker!==navigator.serviceWorker.controller)return;
+      offlineReady=answer.release===APP_RELEASE&&answer.offlineReady===true&&answer.total>0&&answer.verified===answer.total;
+      if(offlineReady){
+        offlineText=answer.verified+' files verified. Reopen in this browser on this device.';
+      }else if(answer.release!==APP_RELEASE){
+        offlineText='Reopen Verdant to check the updated offline copy.';
+      }else{
+        const count=Number.isInteger(answer.verified)?answer.verified+' of '+answer.total+' files saved. ':'';
+        offlineText=count+'Retry while connected to finish offline setup. Your garden saves separately.';
+      }
+    }catch{
+      if(worker!==navigator.serviceWorker.controller)return;
+      offlineReady=false;
+      offlineText='Couldn’t verify offline play. Retry here while connected.';
+    }finally{
+      if(verifying===worker)verifying=null;
+      status();
+    }
+  }
+  function retryOffline(){
+    if(navigator.serviceWorker?.controller)return checkOffline();
+    return register();
+  }
   function offerUpdate(force=false){
     status();if(!updateReady()||applyingUpdate||document.hidden||!force&&deferredWorker===(registration?.waiting||'reload'))return;
     const dialog=$('#updateDialog');if(!dialog||dialog.open||!force&&$('dialog[open]'))return;dialog.showModal();
@@ -49,7 +124,7 @@
   }
   function observeWorker(worker){
     if(!worker)return;
-    const changed=()=>{if(worker.state==='installed'){offerUpdate();window.setTimeout?.(()=>offerUpdate(),100);}else if(worker.state==='redundant'){checkMessage='The new release could not finish downloading. Your installed game is still available; reconnect and check again.';status();}else{checkMessage='Downloading the latest release…';status();}};
+    const changed=()=>{if(worker.state==='installed'){offerUpdate();window.setTimeout?.(()=>offerUpdate(),100);}else if(worker.state==='redundant'){checkMessage='The new release could not finish downloading. Your installed game is still available; go online and check again.';status();}else{checkMessage='Downloading the latest release…';status();}};
     worker.addEventListener('statechange',changed);if(worker.state==='installed')changed();
   }
   async function checkForUpdates(force=false){
@@ -63,25 +138,43 @@
     finally{if(timeout!==undefined)window.clearTimeout?.(timeout);checking=false;status();}
   }
   async function register(){
-    if(!('serviceWorker'in navigator)||!window.isSecureContext){checkMessage='Open the published HTTPS app to install updates.';status();return;}
+    if(!('serviceWorker'in navigator)||!window.isSecureContext||typeof MessageChannel==='undefined'){
+      offlineText='Offline play needs a browser with service workers and a secure connection.';
+      if(!('serviceWorker'in navigator)||!window.isSecureContext){
+        checkMessage='Open the published HTTPS app to install updates.';status();return;
+      }
+    }
+    // A previously installed worker can serve the entire game offline, even
+    // if the browser rejects a new registration while disconnected.
+    const existing=navigator.serviceWorker.controller;
+    if(existing){refreshClients();checkOffline();}
     try{
-      registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});lastCheck=Date.now();
-      registration.addEventListener('updatefound',()=>observeWorker(registration.installing));observeWorker(registration.installing);offerUpdate();
-      const ready=await navigator.serviceWorker.ready;if(typeof MessageChannel==='undefined'||!ready.active?.postMessage)offlineReady=!!ready.active;await refreshClients();offerUpdate();
-    }catch(problem){checkMessage='Update setup is unavailable. Reopen the app online to retry.';status();}
+      registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+      lastCheck=Date.now();
+      registration.addEventListener('updatefound',()=>observeWorker(registration.installing));
+      observeWorker(registration.installing);offerUpdate();
+      await navigator.serviceWorker.ready;
+      if(!existing&&!hadController){refreshClients();checkOffline();}
+      offerUpdate();
+    }catch{
+      if(!navigator.serviceWorker.controller)offlineText='Offline setup couldn’t finish. Retry while connected or open Verdant in your browser.';
+      checkMessage='Update check unavailable. Reconnect to check again.';status();
+    }
   }
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();installSeen=false;try{localStorage.removeItem('verdant-installed');}catch{}promptEvent=event;status();});
   window.addEventListener('appinstalled',()=>{installSeen=true;try{localStorage.setItem('verdant-installed','true');}catch{}promptEvent=null;status();});
   matchMedia('(display-mode: standalone)').addEventListener?.('change',status);
-  window.addEventListener('online',()=>{status();checkForUpdates(true);});window.addEventListener('offline',status);
+  window.addEventListener('online',()=>{retryOffline();checkForUpdates(true);});
+  window.addEventListener('offline',()=>{status();checkOffline();});
   window.addEventListener('focus',()=>checkForUpdates());
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden){checkForUpdates(true);offerUpdate();}});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshClients();if(!offlineReady)checkOffline();checkForUpdates(true);offerUpdate();}});
   document.addEventListener('close',()=>offerUpdate(),true);
-  navigator.serviceWorker?.addEventListener('controllerchange',()=>{refreshClients();if(applyingUpdate){reloadSaved();return;}if(hadController){needsReload=true;deferredWorker=undefined;offerUpdate();}else{hadController=true;status();}});
+  navigator.serviceWorker?.addEventListener('controllerchange',()=>{refreshClients();if(applyingUpdate){reloadSaved();return;}if(hadController){offlineReady=false;offlineText='Reopen Verdant to check the updated offline copy.';needsReload=true;deferredWorker=undefined;offerUpdate();}else{hadController=true;checkOffline();status();}});
   document.addEventListener('click',event=>{
-    if(event.target.closest('[data-get-app]')){status();const dialog=$('#installDialog');if(dialog&&!dialog.open)dialog.showModal();}
+    if(event.target.closest('[data-get-app]')){checkOffline();status();const dialog=$('#installDialog');if(dialog&&!dialog.open)dialog.showModal();}
     if(event.target.closest('[data-install-app]'))install();
-    if(event.target.closest('[data-check-updates]'))checkForUpdates(true);
+    if(event.target.closest('[data-repair-offline]'))retryOffline();
+    if(event.target.closest('[data-check-updates]')){checkOffline();checkForUpdates(true);}
     if(event.target.closest('[data-show-update]'))offerUpdate(true);
     if(event.target.closest('[data-update-app]'))applyUpdate();
     if(event.target.closest('[data-update-later]'))deferUpdate();
