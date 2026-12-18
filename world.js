@@ -116,7 +116,7 @@ class TerrariumWorld{
   this.hemi=new B.HemisphericLight('soft skylight',new V(.2,1,0),s);this.hemi.intensity=.27;this.hemi.diffuse=color('#fff5db');this.hemi.groundColor=color('#80946a');this.sun=new B.DirectionalLight('sun',new V(.45,-1,.45),s);this.sun.position=new V(-7,13,-7);this.sun.intensity=.90;this.sun.diffuse=color('#fff6e8');this.fill=new B.HemisphericLight('bounce',new V(-1,.3,-1),s);this.fill.intensity=.17;this.fill.diffuse=color('#bfdaff');
   this.shadow=new B.ShadowGenerator(this.quality===1?1024:2048,this.sun);this.shadow.useBlurExponentialShadowMap=true;this.shadow.blurKernel=this.quality===1?12:24;this.shadow.normalBias=.007;this.shadow.bias=.00022;this.shadow.darkness=.23;this.sun.shadowMinZ=1;this.sun.shadowMaxZ=34;this.sun.autoUpdateExtends=true;
   this.mat=new B.StandardMaterial('soft botanical colors',s);this.mat.diffuseColor=B.Color3.White();this.mat.specularColor=new B.Color3(.025,.025,.025);this.mat.backFaceCulling=false;
-  this.makeStage();this.makeVessel();this.makeEffects();this.rebuild(state);this.resize();if(root.VerdantGraphics)root.VerdantGraphics.configure(this,state.graphics);
+  this.makeStage();this.makeVessel();this.makeEffects();this.wilds=root.VerdantWilds?.create(this,Geometry);this.rebuild(state);this.resize();if(root.VerdantGraphics)root.VerdantGraphics.configure(this,state.graphics);
   this.engine.onContextLostObservable?.add(()=>{this.contextLost=true;window.dispatchEvent?.(new Event('verdant:renderer-lost'));});this.engine.onContextRestoredObservable?.add(()=>{this.contextLost=false;this.renderDirty=true;window.dispatchEvent?.(new Event('verdant:renderer-restored'));});this.engine.onResizeObservable?.add(()=>{this.canvasCleared=true;});this.engine.runRenderLoop(()=>this.renderFrame());this.handleResize=()=>this.requestResize();window.addEventListener('resize',this.handleResize);if(window.ResizeObserver){this.layoutObserver=new window.ResizeObserver(this.handleResize);for(const node of document.querySelectorAll('.safe-viewport,.topbar,.world-heading,.kit,.vitals,.journal,.inspector,.desktop-rail,.scene-actions,.interaction-hint,.bottom-bar,.phone-context,.phone-dock'))this.layoutObserver.observe(node);}
  }
  material(name,hex,alpha=1){const m=new B.StandardMaterial(name,this.scene);m.diffuseColor=color(hex);m.specularColor=new B.Color3(.02,.02,.02);m.alpha=alpha;return m;}
@@ -172,7 +172,7 @@ class TerrariumWorld{
  refreshDetail(){for(const v of [...this.visuals.values()]){const detail=this.qualityFor(v.entity,v.detail);if(detail===v.detail)continue;const growth=v.displayGrowth;this.disposeVisual(v);const next=this.addEntity(v.entity,detail);if(!next)continue;next.displayGrowth=growth;if(C.ELEMENTS[next.entity.type].category==='plants')this.updatePlant(next);}this.refreshReflectionList();this.renderDirty=true;}
 
  rebuild(state){
-  this.raining=0;this.contactKey=null;this.growthView=null;
+  this.raining=0;this.contactKey=null;this.growthView=null;this.wilds?.reset();this.splash=null;
   for(const drop of this.rain){drop.isVisible=false;drop.fallSpeed=undefined;}
   this.renderDirty=true;this.surfaceSerial=(this.surfaceSerial||0)+1;this.state=state;const vessel=C.vesselSpec(state),vesselChanged=this.vesselKey!==vessel.shape+':'+vessel.size;if(vesselChanged)this.makeVessel();this.fitStage();this.navigationBounds=new Map();this.showBrush(null);this.focus.isVisible=false;this.selectedId=null;const wasCloseup=this.closeup;this.closeup=false;this.closeupId=null;this.closeupBounds=null;for(const m of this.readyMarkers.values())m.dispose();this.readyMarkers.clear();for(const v of this.visuals.values())this.disposeVisual(v);this.visuals.clear();this.animals=[];if(this.groundDetails){this.groundDetails.mesh.material.dispose();this.groundDetails.mesh.dispose();this.groundDetails=null;}if(this.terrain)this.terrain.dispose();if(this.skirt)this.skirt.dispose();if(this.water)this.water.dispose();if(this.layers)for(const m of this.layers){const material=m.material;m.dispose();if(material!==this.mat&&!material?.metadata?.retained)material?.dispose();}this.layers=[];this.shadow.getShadowMap().renderList=[];this.buildTerrain();this.buildWater();for(const e of state.entities)this.addEntity(e);C.setAnimalPositions(state,this.animals.map(v=>({id:v.entity.id,x:v.root.position.x,y:v.root.position.y,z:v.root.position.z})));this.setGlassVisible(state.glassVisible);this.groundDetails=root.VerdantBotany?.groundScatter(this.scene,state);this.lastTerrainRevision=state.terrainRevision;this.lastTerrainRefresh=this.time;this.lastSoil=state.soil;this.lastWaterTint=state.water;this.lastSoilTint=state.moisture;this.lastSeason=C.season(state).name;this.updateClimate(true);this.refreshReflectionList();if(root.VerdantGraphics&&this.graphicsMode&&this.graphicsMode!==state.graphics)root.VerdantGraphics.configure(this,state.graphics);if(vesselChanged){this.resize();this.resetCamera();}else if(wasCloseup)this.resetCamera();
  }
@@ -348,10 +348,14 @@ void main(){
     float age=impacts[i].z;
     if(age>=1.)continue;
     vec2 radial=p-impacts[i].xy;
-    float r=length(radial),wave=r-age*.78;
+    float r=length(radial);
+    // The wave slows in the shallows. Short waves fade before the wider wake.
+    float wave=r-age*mix(.52,.89,smoothstep(0.,.19,depth));
     // Weaken the wave as it spreads and enters the shallows.
     float amplitude=exp(-wave*wave*165.)*(1.-age)*smoothstep(0.,.06,depth)/(1.+3.*r);
-    slope+=radial/max(.01,r)*sin(wave*57.)*amplitude*.24;
+    float wake=wave+.105;
+    float trailing=exp(-wake*wake*130.)*(1.-age)*(1.-age)*smoothstep(0.,.08,depth);
+    slope+=radial/max(.01,r)*(sin(wave*57.)*amplitude*.24+sin(wake*45.)*trailing*.065);
     crest+=max(0.,cos(wave*57.))*amplitude;
   }
   vec3 n=normalize(vec3(slope.x,1.,slope.y));
@@ -467,6 +471,8 @@ void main(){
   if(this.lastTerrainRevision!==s.terrainRevision)this.refreshTerrain();
   if(this.slowOrbit&&!reduced)this.camera.alpha+=delta*.055;
   this.animateCare(delta,reduced);
+  this.scene.metadata.seasons=C.atmosphere(s,weather);
+  this.wilds?.animate(delta,weather,active,reduced);
   for(const e of s.entities){
    if(C.ELEMENTS[e.type].category!=='plants')continue;
    const v=this.visuals.get(e.id);
@@ -497,6 +503,12 @@ void main(){
   const s=this.state,shower=this.raining>0;
   this.raining=Math.max(0,this.raining-dt);
   const amount=reduced?0:shower?1:active?weather.rain:0;
+  if(amount>0)this.wilds?.scanRain();
+  if(this.splash){
+    this.splash.age+=dt;
+    if(this.splash.age>.5||reduced)this.splash=null;
+  }
+  this.scene.metadata??={};this.scene.metadata.leafImpact=this.splash;
   for(let i=2;i<this.rippleData.length;i+=3){
     this.rippleData[i]=reduced?1:Math.min(1,this.rippleData[i]+dt);
   }
@@ -508,11 +520,13 @@ void main(){
       const angle=Math.random()*TAU,r=Math.sqrt(Math.random())*Math.min(4.72,C.vesselRadius(spec.top,s)-.14);
       drop.position.set(Math.cos(angle)*r*spec.x,spec.top+.1+Math.random()*1.15,Math.sin(angle)*r*spec.z);
       drop.fallSpeed=1.4+Math.random()*2.2;
+      drop.dripping=false;
       drop.isVisible=true;
     }
     // Exact integral of acceleration under linear drag. Resolve the tip
     // against whichever surface it reaches first, including a raised bank.
     // Drops arriving from above the emitter have already reached terminal speed.
+    const before=drop.position.y-.09*drop.scaling.y;
     const terminal=6.4,k=2.2,aboveCloud=drop.position.y>spec.top+1.25;
     const v0=aboveCloud?terminal:(drop.fallSpeed??terminal),decay=Math.exp(-k*dt);
     drop.fallSpeed=terminal+(v0-terminal)*decay;
@@ -527,7 +541,18 @@ void main(){
     const {x,y,z}=drop.position;
     if(!C.insideFootprint(x,z,s,.08)||Math.hypot(x/spec.x,z/spec.z)>C.vesselRadius(y,s)-.04){drop.isVisible=false;continue;}
     const bed=C.heightAt(x,z,s);
-    if(y-.09*drop.scaling.y<=Math.max(bed,s.water)){
+    const tip=y-.09*drop.scaling.y;
+    const leaf=!drop.dripping&&this.wilds?.intercept(x,z,before,tip);
+    if(leaf&&leaf.y>Math.max(bed,s.water)){
+      if(!this.splash||this.splash.age>.15)this.splash={x:leaf.x,y:leaf.y,z:leaf.z,age:0};
+      // Some drops stick. Heavier ones run off the blade with little of
+      // their original downward momentum and can still hit the pond below.
+      if(j%3!==0){drop.isVisible=false;continue;}
+      drop.dripping=true;drop.fallSpeed=.28;drop.scaling.y=.04;
+      drop.position.set(leaf.x,leaf.y,leaf.z);
+      continue;
+    }
+    if(tip<=Math.max(bed,s.water)){
       if(bed<s.water){
         const i=this.rippleIndex*3;
         this.rippleData[i]=x;this.rippleData[i+1]=z;this.rippleData[i+2]=0;
@@ -541,8 +566,8 @@ void main(){
  updateClimate(force=false,weather=C.weatherAt(this.state)){
   const h=C.visualHour(this.state),elevation=Math.sin((h-6)*Math.PI/12);
   const dusk=C.clamp((.22-elevation)/.44),night=dusk*dusk*(3-2*dusk),processing=!!this.scene.imageProcessingConfiguration.applyByPostProcess;
-  if(!force&&Math.abs(night-this.night)<.008&&Math.abs(h-(this.lastVisualHour||0))<.08&&this.lastWeather===weather.kind&&this.lastSun===this.state.sun&&Math.abs(this.lastWeatherLight-weather.light)<.003&&this.lastPostProcessing===processing)return;
-  this.lastVisualHour=h;this.renderDirty=true;this.lastWeather=weather.kind;this.lastSun=this.state.sun;this.lastWeatherLight=weather.light;this.lastPostProcessing=processing;this.night=night;
+  if(!force&&Math.abs(night-this.night)<.008&&Math.abs(h-(this.lastVisualHour||0))<.08&&this.lastWeather===weather.kind&&this.lastSun===this.state.sun&&Math.abs(this.lastWeatherLight-weather.light)<.003&&this.lastPostProcessing===processing&&this.lastClimateDay===this.state.day)return;
+  this.lastClimateDay=this.state.day;this.lastVisualHour=h;this.renderDirty=true;this.lastWeather=weather.kind;this.lastSun=this.state.sun;this.lastWeatherLight=weather.light;this.lastPostProcessing=processing;this.night=night;
   const bg=B.Color3.Lerp(color('#ecede4'),color('#1c2d24'),night),stage=root.VerdantGraphics?.stageColor?.(this,bg)||{scene:processing?bg.toLinearSpace():bg,display:bg};this.scene.clearColor=new B.Color4(stage.scene.r,stage.scene.g,stage.scene.b,1);this.floor.material.diffuseColor=bg;this.floor.material.emissiveColor=bg;this.stageDisplay=stage.display.toHexString();document.documentElement?.style?.setProperty?.('--stage',this.stageDisplay);document.querySelector?.('meta[name=theme-color]')?.setAttribute('content',this.stageDisplay);
   // Direct light is warm at low altitude. Clouds scatter it into a cooler
   // sky fill. The moon follows the opposite arc, continuous across midnight.
@@ -556,8 +581,11 @@ void main(){
   const sunlight=B.Color3.Lerp(color('#ffeed0'),color('#ff9457'),warm);
   this.sun.diffuse=B.Color3.Lerp(sunlight,color('#81b1ff'),night);
   this.shadow.darkness=.12+cloud*.66+night*.12;
+  // A lower winter sun lengthens the midday shadow. Tropical and
+  // desert vessels stay closer to the equatorial path.
+  const tilt=Math.cos((this.state.day+this.state.clock/24-9)*TAU/24)*(this.state.biome==='woodland'?.18:.04);
   const east=Math.cos((h-6)*Math.PI/12);
-  this.sun.direction=new V(east*1.65*(1-night*2)+.2,-(.28+.72*altitude),.46).normalize();
+  this.sun.direction=new V(east*1.65*(1-night*2)+.2,-(.28+(.72+tilt)*altitude),.46-tilt*.65).normalize();
   this.sun.position=this.sun.direction.scale(-16);
   this.waterMaterial.setVector3('lightDirection',this.sun.direction.scale(-1));
   document.body.classList.toggle('night-ui',night>.53);
@@ -594,14 +622,23 @@ void main(){
  nudge(id,strength=1){const e=this.state.entities.find(e=>e.id===id);if(!e||C.ELEMENTS[e.type]?.category!=='plants'||this.reducedMotion())return;const t=this.touch||(this.touch={x:0,z:0,value:0,velocity:0,target:0}),a=Math.random()*TAU;t.x=e.x+Math.cos(a)*.3;t.z=e.z+Math.sin(a)*.3;t.velocity+=5*strength;this.renderDirty=true;}
  sprout(id){const v=this.visuals.get(id);if(!v||this.reducedMotion())return;v.displayGrowth=(v.entity.growth||.2)*.12;v.emerging=true;this.nudge(id,.45);}
  pointAt(clientX,clientY){const rect=this.canvas.getBoundingClientRect();const hit=this.scene.pick(clientX-rect.left,clientY-rect.top,m=>m===this.terrain);if(!hit?.hit)return null;hit.pickedPoint.y=C.heightAt(hit.pickedPoint.x,hit.pickedPoint.z,this.state);return hit.pickedPoint;}
- showBrush(p,type,radius){this.renderDirty=true;if(!p){this.brush.isVisible=false;if(this.preview)this.preview.isVisible=false;if(this.matureGhost)this.matureGhost.isVisible=false;return;}this.brush.isVisible=true;const r=['raise','lower','smooth','pond'].includes(type)?radius:.38;this.brush.scaling.set(r*2.5,1,r*2.5);this.brush.position.set(p.x,Math.max(p.y,this.state.water)+.025,p.z);}
+ showBrush(p,type,radius){this.renderDirty=true;if(!p){this.brush.isVisible=false;if(this.preview)this.preview.isVisible=false;if(this.matureGhost)this.matureGhost.isVisible=false;return;}this.brush.isVisible=true;const r=['raise','lower','smooth','pond'].includes(type)?radius:.38;this.brush.scaling.set(r*2.5,1,r*2.5);this.brush.position.set(p.x,Math.max(p.y??C.heightAt(p.x,p.z,this.state),this.state.water)+.025,p.z);}
  pickBranch(clientX,clientY,id){const rect=this.canvas.getBoundingClientRect(),hit=this.scene.pick(clientX-rect.left,clientY-rect.top,m=>m.metadata?.entityId!==undefined);if(!hit?.hit||hit.pickedMesh.metadata.entityId!==id)return null;const visual=this.visuals.get(id),indices=hit.pickedMesh.getIndices(),vertices=indices?.slice(hit.faceId*3,hit.faceId*3+3);return visual?.source.metadata?.branches?.find(b=>vertices?.some(i=>i>=b.start&&i<b.start+b.count))?.id??null;}
  pickEntity(clientX,clientY){const rect=this.canvas.getBoundingClientRect();const hit=this.scene.pick(clientX-rect.left,clientY-rect.top,m=>m.metadata?.entityId!==undefined);return hit?.hit?hit.pickedMesh.metadata.entityId:null;}
- projectSite(e){
+ projectSite(e,canopy=false){
   const w=window.innerWidth,h=window.innerHeight,v=this.camera.viewport.toGlobal(w,h);
   const view=new B.Viewport(v.x,h-v.y-v.height,v.width,v.height);
   const point=new V(e.x,C.heightAt(e.x,e.z,this.state)+.045,e.z);
   const p=V.Project(point,B.Matrix.IdentityReadOnly,this.scene.getTransformMatrix(),view);
+  if(canopy&&this.matureGhost?.isVisible&&this.brush.isVisible){
+    // Project the same world-space radius as the ground brush. The pin and
+    // footprint stay legible when a slope hides the lower half of the brush.
+    const radius=this.brush.scaling.x*.4,a=this.camera.alpha;
+    point.x+=radius*Math.sin(a);point.z-=radius*Math.cos(a);
+    const edge=V.Project(point,B.Matrix.IdentityReadOnly,this.scene.getTransformMatrix(),view);
+    p.width=Math.max(1,Math.round(2*Math.abs(edge.x-p.x)));
+    p.height=Math.max(1,Math.round(p.width*Math.cos(this.camera.beta)));
+  }
   return p.z>0&&p.z<1&&p.x>view.x&&p.x<view.x+view.width&&p.y>view.y&&p.y<view.y+view.height?p:null;
  }
  focusEntity(id){this.selectedId=id;this.focus.isVisible=!!id;}
@@ -615,7 +652,14 @@ void main(){
   if(plant)this.updatePlant(this.previewVisual,specimen.growth);else this.preview.scaling.setAll(specimen.scale);
   this.previewMaterial.emissiveColor=color(valid?'#91b570':'#d2a28b').scale(.30);
   const mature=plant&&this.state.maturePreview!==false;
-  if(mature){if(this.matureKey!==key){this.matureGhost?.dispose();this.matureGhost=source.clone('mature canopy guide');this.matureGhost.makeGeometryUnique();this.matureGhost.material=this.matureMaterial;this.matureGhost.isPickable=false;this.matureVisual={root:this.matureGhost,source};this.matureKey=key;}this.matureGhost.isVisible=true;this.matureGhost.position.copyFrom(this.preview.position);this.matureGhost.rotation.copyFrom(this.preview.rotation);this.matureVisual.entity={...specimen,growth:1.18,health:1,pruning:type==='tree'&&specimen.regrowing?1:pruning};this.updatePlant(this.matureVisual,1.18);this.matureMaterial.emissiveColor=color(valid?'#91b570':'#d2a28b').scale(.3);}else if(this.matureGhost)this.matureGhost.isVisible=false;
+  if(mature){if(this.matureKey!==key){this.matureGhost?.dispose();this.matureGhost=source.clone('mature canopy guide');this.matureGhost.makeGeometryUnique();this.matureGhost.material=this.matureMaterial;this.matureGhost.isPickable=false;this.matureVisual={root:this.matureGhost,source};this.matureKey=key;}this.matureGhost.isVisible=true;this.matureGhost.position.copyFrom(this.preview.position);this.matureGhost.rotation.copyFrom(this.preview.rotation);this.matureVisual.entity={...specimen,growth:1.18,health:1,pruning:type==='tree'&&specimen.regrowing?1:pruning};this.updatePlant(this.matureVisual,1.18);
+    // Scale the footprint ring to this cultivar's grown, glass-constrained mesh.
+    const bounds=source.getBoundingInfo().boundingBox,scale=this.matureGhost.scaling;
+    const width=Math.max(Math.abs(bounds.minimum.x),Math.abs(bounds.maximum.x))*scale.x;
+    const depth=Math.max(Math.abs(bounds.minimum.z),Math.abs(bounds.maximum.z))*scale.z;
+    const radius=Math.max(.18,width,depth);
+    this.brush.scaling.set(radius*2.5,1,radius*2.5);
+    this.matureMaterial.emissiveColor=color(valid?'#91b570':'#d2a28b').scale(.3);}else if(this.matureGhost)this.matureGhost.isVisible=false;
  }
  resetCamera(){this.renderDirty=true;this.closeup=false;this.closeupId=null;this.camera.lowerRadiusLimit=3.5;this.camera.alpha=-Math.PI/2-.13;this.camera.beta=.94;this.camera.radius=this.baseRadius;this.camera.setTarget(this.baseTarget||new V(0,1.05,0),false,false,true);}
  setGraphics(mode){

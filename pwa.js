@@ -1,6 +1,6 @@
 (function(){
   'use strict';
-  const APP_RELEASE='release-fde0a9731adf1a19';
+  const APP_RELEASE='release-b103386b7603dbb5';
   let canEdit=!(typeof MessageChannel!=='undefined'&&navigator.serviceWorker?.controller?.postMessage),blockReason='';
   let promptEvent,registration,applyingUpdate=false,offlineReady=false,deferredWorker,needsReload=false,lastCheck=0,checking=false,checkMessage='',reloading=false;
   let verifying=null,offlineText='Preparing offline play…';
