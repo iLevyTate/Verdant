@@ -61,6 +61,37 @@
     for(const e of s.entities)if(!ELEMENTS[e.type].creature){e.x*=x;e.z*=z;}
     s.pondX*=x;s.pondZ*=z;s.vesselShape=shape;s.vesselSize=size;s.baseStyle=base;s.terrainRevision=(s.terrainRevision||0)+1;return true;
   }
+  // Pick a dry, visible patch of open ground. The proposed brush stays
+  // clear of roots and the glass and doesn't advance the garden's RNG.
+  function hillSites(s){
+    const sites=[],points=[],v=vesselSpec(s);
+    const obstacles=s.entities.filter(e=>!ELEMENTS[e.type].creature).map(e=>({
+      x:e.x,z:e.z,r:Math.max(.16,rootRadius(e),objectRadius(e)*.26)
+    }));
+    for(let i=1;i<s.heights.length;i+=5){
+      const y=s.heights[i];
+      if(y<s.water+.11||y>2.55)continue;
+      const {x,z}=vertexPoint(i,s);
+      if(z>2.6*v.z||!insideFootprint(x,z,s,.7))continue;
+      let space=.64;
+      for(const o of obstacles){
+        space=Math.min(space,Math.hypot(x-o.x,z-o.z)-o.r);
+        if(space<.38)break;
+      }
+      if(space<.38)continue;
+      const radius=space-.025;
+      const edge=[heightAt(x-radius,z,s),heightAt(x+radius,z,s),heightAt(x,z-radius,s),heightAt(x,z+radius,s)];
+      if(Math.min(...edge)<s.water+.015)continue;
+      const slope=Math.max(...edge.map(h=>Math.abs(y-h)));
+      const score=space-slope*.6-Math.abs(z/v.z+2.2)*.05-Math.abs(x/v.x)*.02;
+      points.push({e:{type:'raise',x,y,z},radius,score});
+    }
+    for(const site of points.sort((a,b)=>b.score-a.score)){
+      if(sites.every(p=>distance(site.e,p.e)>1.45))sites.push(site);
+      if(sites.length===4)break;
+    }
+    return sites;
+  }
   // A plan is a living collection. Count only specimens the player planted,
   // including earlier chapters, and never pay a second reward for replacing one.
   function gardenPlans(s){
@@ -256,17 +287,23 @@
     }
     return targets;
   }
-  function plantAdvice(type,c,crowded=false){
+  function plantAdvice(type,c,crowded=false,compact=false){
     const def=ELEMENTS[type];
     if(!def||def.category!=='plants'||!c)return '';
     // Rain lowers current photosynthesis but does not make a sunny site shady.
     const light=def.sun-(c.clearLight??c.light),water=def.water-c.moisture;
-    if(c.submerged)return 'Try the shoreline above the water.';
-    if(Math.abs(water)>.21&&Math.abs(water)>=Math.abs(light))return water>0?'Try damper ground by the pond.':'Try higher, drier ground.';
-    if(light>.17&&c.shade<.03)return 'For more light, raise Sunlight in Care.';
-    if(Math.abs(light)>.17)return light>0?'Try a brighter spot away from trees.':'Try the shade of a tree.';
-    if(crowded)return 'Roots fit. Leaves may overlap as they grow.';
-    return 'Good light and soil for this plant.';
+    if(c.submerged)return compact?'Try a dry spot':'Try the shoreline above the water.';
+    if(Math.abs(water)>.21&&Math.abs(water)>=Math.abs(light)){
+      if(compact)return water>0?'Prefers wetter soil':'Prefers drier soil';
+      return water>0?'Try damper ground by the pond.':'Try higher, drier ground.';
+    }
+    if(Math.abs(light)>.17){
+      if(compact)return light>0?'Prefers more sun':'Prefers more shade';
+      if(light>0&&c.shade<.03)return 'For more light, raise Sunlight in Care.';
+      return light>0?'Try a brighter spot away from trees.':'Try the shade of a tree.';
+    }
+    if(crowded&&!['moss','grass','clover'].includes(type))return compact?'Foliage may overlap':'Roots fit. Leaves may overlap as they grow.';
+    return compact?'Good fit here':'Good light and soil for this plant.';
   }
   // A short absence has a small effect. Long absences approach half a day
   // of garden time, regardless of the selected fast-forward speed.
@@ -720,6 +757,6 @@
     for(const e of o.entities)if(e.type==='tree'&&((e.pruning!==undefined&&(!Number.isFinite(e.pruning)||e.pruning<.52||e.pruning>1))||(e.regrowing!==undefined&&(typeof e.regrowing!=='boolean'||e.regrowing&&e.pruning===undefined))))throw Error('This world has invalid bonsai trimming data.');
     for(const e of o.entities){if(!['Amber mushrooms','Golden meadow flowers'].includes(e.discovery))delete e.discovery;e.origin=['wild','player','spread'].includes(e.origin)?e.origin:'wild';e.paid=finite(e.paid,0,0,20);e.harvest=finite(e.harvest,0,0,1);}return o;
   }
-  const api={atmosphere,visitorTargets,plantAdvice,returnVisit,clamp,hash,rng,noise,BIOMES,ELEMENTS,RADIUS,VESSEL_PROFILE,VESSEL_SHAPES,VESSEL_SIZES,BASE_STYLES,vesselSpec,vesselRadius,insideFootprint,resizeVessel,GRID_RINGS,GRID_SEGMENTS,MAX_ENTITIES,PLANTS,CREATURES,RECIPES,rootRadius,spacing,canopyRadius,WILDLIFE_ENABLED,visualHour,COSTS,STARTER_SEEDS,SEED_REFILL_AT,canRefillSeeds,refillSeeds,fernSites,plantingSites,gardenPlans,gardenStep,DISCOVERIES,MISSIONS,RANKS,generate,profile,heightAt,surfaceAt,renderScale,animalRadius,animalHeight,terrainPenalty,objectRadius,setAnimalPositions,animalPosition,vertexPoint,localConditions,plantConditions,weatherAt,season,habitatTarget,sculpt,suitability,placement,previewEntity,place,relocate,remove,trimBonsai,regrowBonsai,trimBranch,care,newCare,advanceCare,careStatus,setCareMode,recordSculpt,isReady,harvestBatch,yieldFor,harvest,rank,missionProgress,updateProgress,advance,validate};
+  const api={atmosphere,visitorTargets,plantAdvice,returnVisit,clamp,hash,rng,noise,BIOMES,ELEMENTS,RADIUS,VESSEL_PROFILE,VESSEL_SHAPES,VESSEL_SIZES,BASE_STYLES,vesselSpec,vesselRadius,insideFootprint,resizeVessel,GRID_RINGS,GRID_SEGMENTS,MAX_ENTITIES,PLANTS,CREATURES,RECIPES,rootRadius,spacing,canopyRadius,WILDLIFE_ENABLED,visualHour,COSTS,STARTER_SEEDS,SEED_REFILL_AT,canRefillSeeds,refillSeeds,fernSites,plantingSites,hillSites,gardenPlans,gardenStep,DISCOVERIES,MISSIONS,RANKS,generate,profile,heightAt,surfaceAt,renderScale,animalRadius,animalHeight,terrainPenalty,objectRadius,setAnimalPositions,animalPosition,vertexPoint,localConditions,plantConditions,weatherAt,season,habitatTarget,sculpt,suitability,placement,previewEntity,place,relocate,remove,trimBonsai,regrowBonsai,trimBranch,care,newCare,advanceCare,careStatus,setCareMode,recordSculpt,isReady,harvestBatch,yieldFor,harvest,rank,missionProgress,updateProgress,advance,validate};
   if(typeof module!=='undefined')module.exports=api;else root.TerrariumCore=api;
 })(typeof window!=='undefined'?window:globalThis);

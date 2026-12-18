@@ -53,7 +53,7 @@ try{
  assert(garden.contactData.some(x=>x<.6),'the planted soil has contact shading');
  // The demo camera stays centered on the sprout while the flower grows.
  const practice=C.generate('sunshine','woodland');
- practice.entities=practice.entities.filter(e=>e.type!=='flower'&&(e.type!=='fern'||e.z>0));
+ practice.entities=practice.entities.filter(e=>e.type!=='flower'&&e.type!=='log'&&(e.type!=='fern'||e.z>0));
  garden.rebuild(practice);
  const site=C.plantingSites(practice,'flower',{accept:e=>garden.canPlacePlant(e).ok})[0].e;
  const blossom=C.place(practice,'flower',site.x,site.z,{rotation:site.rotation}).entity;
@@ -62,11 +62,25 @@ try{
  const center=garden.camera.target.clone(),radius=garden.camera.radius;
  assert(center.y>C.heightAt(blossom.x,blossom.z,practice));
  assert(garden.glassMeshes.every(m=>!m.isEnabled()));
+ garden.frameDelta=.05;
+ garden.animate();
+ const subject=garden.visuals.get(blossom.id);
+ assert.equal(subject.detail,'cinematic');
+ assert([...garden.visuals.values()].every(v=>v===subject||v.detail==='overview'),'the demo keeps background plants at garden detail');
+ const shoot=subject.displayGrowth;
  C.care(practice,'mist');
+ garden.mist();
+ garden.bloomSeedling(blossom.id);
  C.advance(practice,25);
  garden.resize();
  garden.animate();
  assert(C.isReady(blossom));
+ assert(subject.displayGrowth>shoot&&subject.displayGrowth<blossom.growth,'bloom opens progressively');
+ const afterMist=JSON.stringify(practice);
+ for(let i=0;i<35;i++)garden.animate();
+ assert.equal(subject.displayGrowth,blossom.growth);
+ assert.equal(JSON.stringify(practice),afterMist);
+ assert(![...garden.wilds.visitors.values()].some(v=>v.body.isEnabled()),'insects shelter from mist');
  assert(garden.camera.target.equalsWithEpsilon(center));
  assert(Math.abs(garden.camera.radius-radius)<.001);
  garden.rebuild(pond);

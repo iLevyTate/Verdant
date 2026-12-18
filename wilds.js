@@ -146,7 +146,7 @@ function create(w,Geometry){
   function animate(dt,weather,active,reduced){
     const s=w.state,t=w.visitTime=(w.visitTime||0)+(active?dt:0),round=Math.floor(t/16);
     autumn(t,dt,s,weather,active,reduced);
-    if(s.visitors===false||weather.rain>.28||reduced||!active){
+    if(s.visitors===false||weather.rain>.28||w.raining>0||reduced||!active){
       for(const v of visitors.values())v.body.setEnabled(false);
       scan=-1;return;
     }

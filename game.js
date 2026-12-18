@@ -85,7 +85,14 @@ function sealHistory(force=false){const entry=undo.at(-1);if(entry&&(!entry.afte
 function captureBeforeEdit(){sealHistory();return JSON.stringify(state);}
 function snapshot(label='garden edit',kind='edit',before=captureBeforeEdit()){undo.push({before,after:null,label:typeof label==='string'?label:'change sunlight',kind});if(undo.length>24)undo.shift();redo.length=0;historyButtons();}
 function requireEditing(){if(editingAllowed()&&!world?.contextLost)return true;toast(window.VerdantPWA?.blockReason||'This tab is viewing. Close the other editing tab, then use this tab or reload.');return false;}
-function saveFeedback(status,text){const label=$('#saveStatus');label.dataset.state=status;if(label.textContent!==text)label.textContent=text;$$('[data-settings-save-status]').forEach(e=>{e.dataset.state=status;if(e.textContent!==text)e.textContent=text;});}
+function saveFeedback(status,text){
+  const mobile=$('#phoneSaved');
+  if(mobile.dataset.state!==status){
+    mobile.dataset.state=status;
+    mobile.textContent=status==='saved'?'Saved':status==='pending'?'Saving…':'Not saved';
+  }
+  mobile.title=text;
+  const label=$('#saveStatus');label.dataset.state=status;if(label.textContent!==text)label.textContent=text;$$('[data-settings-save-status]').forEach(e=>{e.dataset.state=status;if(e.textContent!==text)e.textContent=text;});}
 function save(announce=false,checkpoint=false,next=state){
   if(next===state){sealHistory();workspace?.savePreferences(state);}clearTimeout(saveTimer);lastSaveAttempt=performance.now();const result=saveStore.save(next,{checkpoint,manual:announce});
   if(result.ok){lastSave=performance.now();memories?.saved();saveProblemShown=false;$('#saveWarning').hidden=result.historySaved!==false&&result.mirrorSaved!==false&&!workspace?.preferenceError;if(workspace?.preferenceError)$('#saveWarningText').textContent='Your garden is saved, but device settings could not be confirmed. Retry saving or export a copy.';else if(result.historySaved===false||result.mirrorSaved===false)$('#saveWarningText').textContent='Your garden is saved. There wasn’t room to confirm every backup. Export a copy or free storage.';saveFeedback('saved','Saved on this device');if($('#lastSavedInfo'))$('#lastSavedInfo').textContent='Last saved '+new Date().toLocaleTimeString()+'.';if(announce)toast(workspace?.preferenceError?'Your garden is saved. Device settings need a retry.':'Your garden and settings are saved.');return true;}
@@ -143,7 +150,15 @@ function handleEvents(events=[],action=''){
   if(wins.length)parts.push((wins.length===1?wins[0].title+' complete':wins.length+' chapters complete')+' +'+bonus);
   if(!parts.length)return;
   const message=parts.join(' · ')+(state.seeds===9999?' · Seed limit reached':bonus||finds.length||/[+−]\d/.test(action)?' seeds':'');
-  toast(message+(wins.length>1?' · Details in My plants':''));
+  // Keep the action and total reward legible on a phone. The itemized
+  // breakdown remains available in My plants.
+  const compact=window.innerWidth<=900&&message.length>54&&action&&(wins.length||finds.length);
+  if(compact){
+    const reward=bonus+finds.length*5;
+    const brief=action.startsWith('A little rain')?'Misted':action.startsWith('A breath of fresh air')?'Vented':action;
+    const reason=wins.length&&finds.length?'Rewards':wins.length>1?wins.length+' chapters':wins.length?'Chapter complete':'Discoveries';
+    toast(brief+' · '+(state.seeds===9999?'Seed limit reached':reason+' +'+reward+' seeds'));
+  }else toast(message+(wins.length>1?' · Details in My plants':''));
   if(!wins.length&&!finds.length)return;
   const details=[action,...finds.map(e=>e.title+' +5'),...wins.map(e=>e.title+' +'+e.reward)].filter(Boolean);
   $('#lastReward').textContent='Last reward · '+details.join(' · ')+' seeds.'+(wins.length>1?' Earlier gardening counted toward these chapters too.':'')+(finds.some(e=>e.id==='night')?' Dusk follows the garden clock, even in locked daylight.':'');
@@ -151,7 +166,7 @@ function handleEvents(events=[],action=''){
   playNotes([523.25,659.25,783.99]);
 }
 function counts(){return{plants:state.entities.filter(e=>C.ELEMENTS[e.type].category==='plants').length,creatures:C.WILDLIFE_ENABLED?state.entities.filter(e=>C.ELEMENTS[e.type].creature).length:0};}
-let suggestion=null,demo=null,recentPlant=null,sproutTimer;
+let suggestion=null,demo=null,recentPlant=null,sproutTimer,practiced=false;
 function hideSprout(){
   clearTimeout(sproutTimer);recentPlant=null;$('#newSprout').hidden=true;
 }
@@ -228,7 +243,7 @@ function siteReason(site){
 }
 function currentStep(){
   if(world.closeup&&['observe','inspect'].includes(selected))return {action:'overview'};
-  if(suggestion)return {action:'confirm',type:suggestion.sites[suggestion.index].e.type};
+  if(suggestion)return {action:suggestion.hill?'shape':'confirm',type:suggestion.sites[suggestion.index].e.type};
   if(C.ELEMENTS[selected]?.category==='plants')return {action:'suggest',type:selected};
   if(selected!=='observe'&&selected!=='inspect')return {action:'done'};
   return C.gardenStep(state);
@@ -243,7 +258,7 @@ function refreshSteps(progress){
   $('#myPlantCount').textContent='My plants · '+own.length;
   const batch=step.action==='harvest'?C.harvestBatch(state,null,step.limit):[];
   const labels={
-    overview:'Full garden',plans:'Garden plans',
+    overview:'Full garden',plans:'Garden plans',shape:'Raise here',
     suggest:low?'Free refill':manual?'Find a spot':'Try '+def?.label.toLowerCase(),
     confirm:phone?'Plant here':'Plant here'+(cost?' · '+cost:''),
     raise:'Raise soil',vent:'Vent garden',mist:'Mist garden',care:'Open care',revive:'Revive garden',
@@ -251,18 +266,18 @@ function refreshSteps(progress){
     discoveries:'See hints',explore:'Unwind',done:'Done'
   };
   const button=$('#stepAction'),label=labels[step.action];
-  button.setAttribute('aria-describedby',phone?'phoneToolHint':'missionText');
+  button.setAttribute('aria-describedby',phone?(step.action==='confirm'?'phoneToolHint phoneSiteFacts':'phoneToolHint'):'missionText');
   if(button.textContent!==label)button.textContent=label;
   button.setAttribute('aria-label',step.action==='confirm'?'Plant '+def.label+' here for '+cost+' seeds':label);
   $('#nextSite').hidden=!suggestion||suggestion.sites.length<2;
   $('#cancelSite').hidden=!suggestion;
-  $('#playDemo').hidden=!!suggestion||selected!=='observe'||state.stats.planted>0||state.mission>0;
-  $('#phoneUndo').hidden=!!suggestion||(!$('#playDemo').hidden&&!undo.length);
+  $('#playDemo').hidden=practiced||!!suggestion||selected!=='observe'||state.stats.planted>0||state.mission>0;
+  $('#phoneUndo').hidden=!!suggestion||!undo.length;
   actions.hidden=selected==='move';
   const mission=C.MISSIONS[state.mission],p=progress;
   let title=mission?mission.title+' · '+(mission.id==='balance'?Math.round(p.ratio*100)+'%':Math.floor(p.value)+'/'+p.target):'Sanctuary complete';
   const water='Soil moisture '+Math.round(state.moisture*100)+'%. ';
-  const help={raise:'Choose Raise soil, then tap an open spot.',mist:water+'Mist adds water.',vent:water+'Vent lets it dry.',resume:'Resume time to let plants grow.',harvest:'Pick seeds from '+batch.length+(batch.length===1?' plant.':' plants.')+(state.entities.filter(C.isReady).length>batch.length?' Save the rest for later.':' More seeds will grow.'),revive:'Your landscape is still here.',care:'Tend your garden to restore health.'};
+  const help={raise:'Preview a small hill on open soil.',mist:water+'Mist adds water.',vent:water+'Vent lets it dry.',resume:'Resume time to let plants grow.',harvest:'Pick seeds from '+batch.length+(batch.length===1?' plant.':' plants.')+(state.entities.filter(C.isReady).length>batch.length?' Save the rest for later.':' More seeds will grow.'),revive:'Your landscape is still here.',care:'Tend your garden to restore health.'};
   if(mission?.id==='diversity')help.suggest='Still to plant · '+C.RECIPES[state.biome].filter(t=>!own.some(e=>e.type===t)).map(t=>C.ELEMENTS[t].label).join(', ');
   if(mission?.id==='grow'||mission?.id==='harvest'){
     help.faster='Let time pass or speed up growth.';
@@ -300,17 +315,28 @@ function refreshSteps(progress){
     $('#missionCount').textContent=state.discoveries.length+' / 5 discoveries';
     $('#missionReward').textContent='Unlimited seeds';
   }
-  if(site){
+  const hill=suggestion?.hill;
+  if(hill){
+    $('#missionText').textContent='Raise a small hill at the ring or tap open soil to shape your own.';
+  }else if(site){
     site.conditions=C.localConditions(site.e.x,site.e.z,state);
     $('#missionText').textContent=def.label+' · '+siteReason(site)+'. '+Math.round(site.conditions.light*100)+'% light · '+Math.round(site.conditions.moisture*100)+'% moisture.';
   }else if(help[step.action])$('#missionText').textContent=help[step.action];
   if(phone){
-    if(site){
-      $('#phoneToolName').textContent=def.label+(cost?' · '+cost+' seeds':'');
-      $('#phoneToolHint').textContent=Math.round(site.conditions.light*100)+'% light · '+Math.round(site.conditions.moisture*100)+'% moisture';
+    const facts=$('#phoneSiteFacts');
+    facts.hidden=!site||!!hill;
+    if(hill){
+      $('#phoneToolName').textContent='Build a little hill';
+      $('#phoneToolHint').textContent='Raise here or tap open soil.';
+    }else if(site){
+      $('#phoneToolName').textContent=def.label+(cost?' · '+cost+' seeds':' · Free');
+      const c=site.conditions;
+      $('#phoneToolHint').textContent=C.plantAdvice(site.e.type,c,site.crowded,true);
+      const values=Math.round(c.light*100)+'% light · '+Math.round(c.moisture*100)+'% moisture';
+      if(facts.textContent!==values)facts.textContent=values;
     }else if(['observe','inspect'].includes(selected)&&step.action!=='explore'){
       $('#phoneToolName').textContent=title;
-      $('#phoneToolHint').textContent=help[step.action]|| (mission?.id==='roots'?'Plant 3 seedlings. Choose any in Build.':mission?.text||'Explore at your own pace.');
+      $('#phoneToolHint').textContent=help[step.action]|| (mission?.id==='roots'?(state.stats.planted?'Try another plant or pick one in Build.':'Preview a spot for your first plant.'):mission?.text||'Explore at your own pace.');
     }else if(manual&&def)$('#phoneToolHint').textContent=(def.sun>.7?'Bright light':def.sun<.5?'Shade':'Soft light')+' · '+(def.water>.65?'moist soil':def.water<.35?'dry soil':'light watering');
   }
 }
@@ -332,10 +358,37 @@ function suggestPlant(type){
   world.renderDirty=true;
 }
 function previewSuggestion(){
-  const {e}=suggestion.sites[suggestion.index];
+  const site=suggestion.sites[suggestion.index],{e}=site;
+  if(suggestion.hill){
+    world.showBrush(e,'raise',site.radius);
+    $('#hintText').textContent='The ring marks the hill. Choose Raise here or shape your own.';
+    return;
+  }
   world.showPreview?.(e,e.type,e.rotation,e.scale/C.ELEMENTS[e.type].scale,true);
-  const site=suggestion.sites[suggestion.index];
   $('#hintText').textContent=(state.maturePreview!==false?'Ring shows mature width. ':'')+C.plantAdvice(e.type,site.conditions,site.crowded);
+}
+function suggestHill(){
+  if(!requireEditing())return;
+  const sites=C.hillSites(state);
+  category='terrain';select('raise');
+  if(!sites.length){toast('Tap the soil once to raise a hill. You can undo it.');return;}
+  world.resetCamera();
+  suggestion={sites,index:0,hill:true};
+  previewSuggestion();refreshUI();
+}
+function raiseHill(){
+  if(!requireEditing())return;
+  const {e,radius}=suggestion.sites[suggestion.index];
+  if(C.heightAt(e.x,e.z,state)<state.water+.015){suggestHill();return;}
+  const before=captureBeforeEdit();
+  if(!C.sculpt(state,e.x,e.z,'raise',radius,.19,1.4)){
+    select('observe');toast('Try another patch of soil.');return;
+  }
+  snapshot('raise hill','edit',before);
+  const events=C.recordSculpt(state);
+  world.refreshTerrain();
+  select('observe');changed();refreshUI();
+  handleEvents(events,'Hill raised');
 }
 function runStep(){
   const step=currentStep();
@@ -349,7 +402,8 @@ function runStep(){
       if(!result.ok)refreshUI();
       break;
     }
-    case 'raise':category='terrain';select('raise');toast('Tap open soil once to raise a hill. Undo is always available.');break;
+    case 'raise':suggestHill();break;
+    case 'shape':raiseHill();break;
     case 'done':select('observe');break;
     case 'harvest':harvest(null,step.limit);break;
     case 'overview':world.resetCamera();refreshUI();break;
@@ -381,22 +435,28 @@ function bindSteps(){
     const preview=demo?.step===1?demo:suggestion;
     if(!preview)return;
     const {e}=preview.sites[preview.index],pin=$(demo?'#demoPin':'#sitePin');
-    const p=world.projectSite(e,!demo),halo=$('#siteHalo');
+    const p=world.projectSite(e,true),halo=$(demo?'#demoHalo':'#siteHalo');
     if(pin.hidden===!!p)pin.hidden=!p;
     if(halo.hidden===!!p?.width)halo.hidden=!p?.width;
     if(p){
       const position='translate3d('+p.x+'px,'+p.y+'px,0)';
       const lift=p.width?Math.min(32,Math.max(14,p.height/2+5)):0;
       const marker=position+' translate(-50%,-100%) translateY(-'+lift+'px)';
-      if(pin.style.transform!==marker)pin.style.transform=marker;
-      if(p.width){
-        if(halo.style.width!==p.width+'px')halo.style.width=p.width+'px';
-        if(halo.style.height!==p.height+'px')halo.style.height=p.height+'px';
-        halo.style.transform=position+' translate(-50%,-50%)';
+      // CSS serializes transforms differently across browsers. Cache our
+      // projection so a still camera causes no style writes between frames.
+      if(preview.marker!==marker||preview.width!==p.width||preview.height!==p.height){
+        preview.marker=marker;preview.width=p.width;preview.height=p.height;
+        pin.style.transform=marker;
+        if(p.width){
+          halo.style.width=p.width+'px';
+          halo.style.height=p.height+'px';
+          halo.style.transform=position+' translate(-50%,-50%)';
+        }
       }
       if(pin.dataset.type!==e.type){
         pin.dataset.type=e.type;
-        pin.setAttribute('aria-label','Plant '+C.ELEMENTS[e.type].label+' at the marked spot');
+        pin.innerHTML=icon(e.type==='raise'?'mountain':demo?'leaf':'sprout');
+        pin.setAttribute('aria-label',e.type==='raise'?'Raise soil at the marked spot':'Plant '+C.ELEMENTS[e.type].label+' at the marked spot');
       }
     }
   });
@@ -409,7 +469,7 @@ function bindDemo(){
     if(demo||world.contextLost)return;
     if($('#helpDialog').open)$('#helpDialog').close();
     const garden=C.generate('sunshine','woodland');
-    garden.entities=garden.entities.filter(e=>e.type!=='flower'&&(e.type!=='fern'||e.z>0));
+    garden.entities=garden.entities.filter(e=>e.type!=='flower'&&e.type!=='log'&&(e.type!=='fern'||e.z>0));
     Object.assign(garden,{motion:state.motion,graphics:state.graphics,batteryMode:state.batteryMode,weather:'clear',wildGrowth:false});
     const camera=world.camera;
     demo={garden,step:0,index:0,history:[],camera:{alpha:camera.alpha,beta:camera.beta,zoom:camera.radius/world.baseRadius},
@@ -433,15 +493,17 @@ function bindDemo(){
   function showStep(){
     const {step,index,sites,earned}=demo;
     const site=sites[index],cost=C.COSTS.flower;
-    const next=window.innerWidth<=900?'Tap Build to choose a plant. Find Harvest and Unwind in Tools.':'Choose a plant in Build. Drag the bowl to look around, or choose Unwind.';
-    const first=state.mode==='journey'&&state.mission===0&&!state.stats.planted&&selected==='observe'&&state.seeds>=C.COSTS[C.gardenStep(state).type];
-    const handoff=first?'Choose '+$('#stepAction').textContent+' to mark your first spot. Undo lets you try again.':'Follow the next suggestion or explore at your own pace.';
+    const next=window.innerWidth<=900?'Find Harvest and Unwind in Tools.':'Drag to turn the garden or choose Unwind.';
+    const first=editingAllowed()&&state.mode==='journey'&&state.mission===0&&!state.stats.planted&&selected==='observe'&&state.seeds>=C.COSTS[C.gardenStep(state).type];
+    demo.first=first?C.gardenStep(state).type:null;
+    const startLabel=first?'Try '+C.ELEMENTS[demo.first].label.toLowerCase():'Back to my garden';
+    const handoff=first?startLabel+' in your own garden. Preview for free. Planting costs '+C.COSTS[demo.first]+' seeds.':'Your garden is just as you left it. '+next;
     const lessons=[
       ['Plant a wildflower','Practice here without spending your seeds. Choose Find a spot to check the light, soil and room to grow.','Find a spot','search'],
-      ['Look for the leaf',siteReason(site)+'. Tap the leaf or choose Plant here to spend '+cost+' practice seeds.','Plant here','sprout'],
+      ['Look for the leaf','The ring shows how wide it will grow. Tap the leaf or choose Plant here for '+cost+' practice seeds.','Plant here','sprout'],
       ['Give it a little rain','Misting adds water to the soil. We’ll also speed up time so you can see your flower bloom.','Mist garden','rain'],
       ['Gather fresh seeds','Your flower is ready. Harvest collects seeds for more plants and leaves the flower in place.','Harvest seeds','seed'],
-      ['You collected '+earned+' seeds',handoff+' '+next,'Back to my garden','arrowRight']
+      ['You collected '+earned+' seeds',handoff,startLabel,first?'search':'arrowRight']
     ];
     const [title,text,label,symbol]=lessons[step];
     $('#demoStep').textContent=step===4?'Demo complete':'Step '+(step+1)+' of 4'+(step===1&&sites.length>1?'  ·  Spot '+(index+1)+' of '+sites.length:'');
@@ -451,29 +513,36 @@ function bindDemo(){
     $('#demoBack').hidden=!step;
     $('#demoShuffle').hidden=step!==1||sites.length<2;
     pin.hidden=true;
+    $('#demoHalo').hidden=true;
     action.innerHTML=icon(symbol)+label;
     action.setAttribute('aria-describedby','demoText');
+    world.showBrush(null);
     world.resize();
-    world.resetCamera();
-    if(step>=2)world.frameSeedling(site.e);
+    if(step>=2){
+      if(world.growthView?.id!==site.e.id)world.frameSeedling(site.e);
+    }else{
+      world.resetCamera();
+      if(step===1)world.showPreview?.(site.e,'flower',site.e.rotation,1,true);
+    }
     world.renderDirty=true;
     action.focus({preventScroll:true});
   }
   function advanceDemo(){
     if(!demo)return;
     const {step,garden,sites,index,history}=demo,e=sites[index].e;
-    if(step===4){dialog.close();return;}
+    if(step===4){demo.previewOnExit=demo.first;dialog.close();return;}
     if(step>0)history[step]=JSON.stringify(garden);
     if(step===1){
       const result=C.place(garden,'flower',e.x,e.z,{rotation:e.rotation});
       if(!result.ok){dialog.close();toast(result.reason);return;}
       // Let the new shoot reach a visible size before the watering lesson.
-      C.advance(garden,5);
+      C.advance(garden,7);
       world.addEntity(result.entity);
       world.sprout?.(result.entity.id);
       playNotes([392,523.25]);
     }else if(step===2){
       C.care(garden,'mist');
+      world.bloomSeedling?.(e.id);
       C.advance(garden,25);
       world.updateClimate(true);
       world.mist();
@@ -505,8 +574,10 @@ function bindDemo(){
   });
   dialog.addEventListener('close',()=>{
     if(!demo)return;
-    const {camera,weather}=demo;
+    const {camera,weather,previewOnExit}=demo;
     const finished=demo.step===4;
+    if(finished)practiced=true;
+    $('#demoHalo').hidden=true;
     demo=null;
     pin.hidden=true;
     world.rebuild(state);
@@ -519,6 +590,7 @@ function bindDemo(){
       world.camera.radius=camera.zoom*world.baseRadius;
     }
     refreshUI();
+    if(previewOnExit&&editingAllowed())suggestPlant(previewOnExit);
     const target=window.innerWidth<=900?'#phoneExplore':'#helpBtn';
     const start=finished?$('#stepAction'):$('#playDemo');
     (start.getClientRects?.().length?start:$(target)).focus({preventScroll:true});
@@ -531,6 +603,12 @@ function refreshJournal(){
   return progress;
 }
 function syncControlValue(selector,value){const element=$(selector);if(document.activeElement!==element&&element.value!==String(value))element.value=String(value);}
+function setIcon(el,name,locked=false){
+  const key=name+(locked?'-locked':'');
+  if(el.dataset.symbol===key)return;
+  el.innerHTML=icon(name)+(locked?'<span class="lighting-lock">'+icon('lock')+'</span>':'');
+  el.dataset.symbol=key;
+}
 function refreshUI(){refreshWorkspace();updateSound();
   $('#vesselSummary').textContent=C.VESSEL_SHAPES[state.vesselShape||'bowl'].name+' · '+C.VESSEL_SIZES[state.vesselSize||'standard'].name+' · '+C.BASE_STYLES[state.baseStyle||'stone'].name;
   const health=state.careMode==='pet'?(state.careState.alive?Math.min(state.health,state.careState.vitality):0):state.health;const bio=C.BIOMES[state.biome],pop=counts(),rank=C.rank(state),weather=C.weatherAt(state);$('#worldTitle').textContent=state.gardenName||bio.title;$('#biomeLabel').textContent=bio.name;$('#seedLabel').textContent='SEED '+state.seed;
@@ -538,10 +616,15 @@ function refreshUI(){refreshWorkspace();updateSound();
   $('#plantCount').textContent=pop.plants;$('#creatureCount').textContent=pop.creatures;$('#sunlight').value=Math.round(state.sun*100);$('#sunlightValue').textContent=Math.round(state.sun*100)+'%';$('#moistureValue').textContent=Math.round(state.moisture*100)+'%';$('#moistureBar').style.width=state.moisture*100+'%';$('#healthValue').textContent=Math.round(health*100)+'%';$('#healthBar').style.width=health*100+'%';$('#healthBar').style.background=health<.55?'#bb9a77':'';$('#balanceWord').textContent=health>.75?'Thriving':health>.50?'Settling':'Needs care';
   refreshCare();const plants=state.entities.filter(e=>C.ELEMENTS[e.type].category==='plants'),target=plants.length?plants.reduce((sum,e)=>sum+C.ELEMENTS[e.type].water,0)/plants.length:bio.moisture;
   $('#careToggle').classList.toggle('needs-care',state.careMode==='pet'&&(Math.min(state.careState.food,state.careState.water,state.careState.clean)<.55||state.careState.vitality<.6));$('#ecosystemNote').textContent=state.careMode==='self'?'Self-sustaining protects your plants. Local conditions still shape your landscape.':state.moisture<target-.16?'Dry soil. Mist, rain, or a pond can help.':state.moisture>target+.22?'Very damp. Vent or wait for clear skies.':'Inspect a plant to see its local conditions.';
-  $('#weatherLabel').textContent=state.weather==='auto'?'Auto · '+weather.name:weather.name;$('#weatherBtn').title='Weather: '+weather.name+'. Click to cycle Auto, Clear, Rain.';$('#weatherBtn>span:first-child').innerHTML=icon(weather.rain>.2?'rain':weather.kind==='cloudy'?'cloud':'sun');
-  $('#dayLabel').textContent='Day '+(state.day+1);$('#timeLabel').textContent=String(Math.floor(state.clock)).padStart(2,'0')+':'+String(Math.floor((state.clock%1)*60)).padStart(2,'0');const night=C.visualHour(state)<6||C.visualHour(state)>19;$('#dayIcon').innerHTML=icon(night?'moon':'sun');$('#nightBtn').innerHTML=icon(night?'moon':'sun')+(state.lighting!=='cycle'?'<span class="lighting-lock">'+icon('lock')+'</span>':'');$('#nightBtn').setAttribute('aria-label','Lighting: '+(state.lighting==='day'?'Daylight locked':state.lighting==='night'?'Moonlight locked':'Natural cycle')+'. Tap to change.');syncControlValue('#growthSelect',state.growthRate);syncControlValue('#lightingSelect',state.lighting);syncControlValue('#graphicsSelect',state.graphics);syncControlValue('#glassSelect',String(state.glassVisible!==false));syncControlValue('#motionSelect',state.motion||'auto');syncControlValue('#matureSelect',String(state.maturePreview!==false));document.body.classList.toggle('reduced-motion',!!world.reducedMotion?.());document.body.classList.toggle('full-motion',state.motion==='full');$('#performanceInfo').textContent=world.performanceReport?.()||'Measuring live frame rate…';$('#pauseBtn').innerHTML=icon(state.paused?'play':'pause');$('#pauseBtn').setAttribute('aria-label',state.paused?'Resume ecosystem':'Pause ecosystem');$$('[data-speed]').forEach(b=>{const chosen=Number(b.dataset.speed)===state.speed;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));b.setAttribute('aria-label',b.dataset.speed+'× simulation speed');});
+  $('#weatherLabel').textContent=state.weather==='auto'?'Auto · '+weather.name:weather.name;$('#weatherBtn').title='Weather: '+weather.name+'. Click to cycle Auto, Clear, Rain.';const sky=weather.rain>.2?'rain':weather.kind==='cloudy'?'cloud':'sun';
+  setIcon($('#weatherBtn>span:first-child'),sky);
+  const mobileSky=$('#phoneSky'),skyText=state.paused?'Paused':weather.name;
+  if(mobileSky.textContent!==skyText)mobileSky.textContent=skyText;
+  $('.phone-sky').title='Day '+(state.day+1)+' · '+weather.season+' · '+skyText;
+  setIcon($('#phoneSkyIcon'),state.paused?'pause':sky==='sun'&&(C.visualHour(state)<6||C.visualHour(state)>19)?'moon':sky);
+  $('#dayLabel').textContent='Day '+(state.day+1);$('#timeLabel').textContent=String(Math.floor(state.clock)).padStart(2,'0')+':'+String(Math.floor((state.clock%1)*60)).padStart(2,'0');const night=C.visualHour(state)<6||C.visualHour(state)>19;setIcon($('#dayIcon'),night?'moon':'sun');setIcon($('#nightBtn'),night?'moon':'sun',state.lighting!=='cycle');$('#nightBtn').setAttribute('aria-label','Lighting: '+(state.lighting==='day'?'Daylight locked':state.lighting==='night'?'Moonlight locked':'Natural cycle')+'. Tap to change.');syncControlValue('#growthSelect',state.growthRate);syncControlValue('#lightingSelect',state.lighting);syncControlValue('#graphicsSelect',state.graphics);syncControlValue('#glassSelect',String(state.glassVisible!==false));syncControlValue('#motionSelect',state.motion||'auto');syncControlValue('#matureSelect',String(state.maturePreview!==false));document.body.classList.toggle('reduced-motion',!!world.reducedMotion?.());document.body.classList.toggle('full-motion',state.motion==='full');$('#performanceInfo').textContent=world.performanceReport?.()||'Measuring live frame rate…';setIcon($('#pauseBtn'),state.paused?'play':'pause');$('#pauseBtn').setAttribute('aria-label',state.paused?'Resume ecosystem':'Pause ecosystem');$$('[data-speed]').forEach(b=>{const chosen=Number(b.dataset.speed)===state.speed;b.classList.toggle('selected',chosen);b.setAttribute('aria-pressed',String(chosen));b.setAttribute('aria-label',b.dataset.speed+'× simulation speed');});
   $('#modeLabel').textContent=state.mode==='sandbox'?'Free build':'Garden Journey';$('#modeCaption').textContent=state.mode==='sandbox'?'Unlimited planting':'Harvest. Grow. Discover.';
-  const ready=state.careMode==='pet'&&!state.careState.alive?[]:state.entities.filter(C.isReady),yieldCount=ready.reduce((sum,e)=>sum+C.yieldFor(e),0),refill=C.canRefillSeeds(state),seedAction=ready.length?'Harvest '+ready.length+' plants for '+yieldCount+' seeds':refill?'Refill starter seeds to '+C.STARTER_SEEDS:'Plants are still growing';
+  const ready=state.careMode==='pet'&&!state.careState.alive?[]:state.entities.filter(C.isReady),yieldCount=ready.reduce((sum,e)=>sum+C.yieldFor(e),0),refill=C.canRefillSeeds(state),seedAction=ready.length?'Harvest '+ready.length+(ready.length===1?' plant for ':' plants for ')+yieldCount+' seeds':refill?'Refill starter seeds to '+C.STARTER_SEEDS:'Plants are still growing';
   $('#harvestAllBtn').disabled=!ready.length&&!refill;$('#harvestAllBtn').classList.toggle('ready',ready.length>0||refill);$('#harvestAllBtn').classList.toggle('refill',!ready.length&&refill);$('#harvestLabel').textContent=ready.length?'Harvest · +'+yieldCount+' seeds':refill?'Refill to '+C.STARTER_SEEDS+' seeds':'Seeds are growing';$('.desktop-harvest-label').textContent=!ready.length&&refill?'Refill':'Harvest';$('#readyCount').textContent=ready.length;$('#readyCount').hidden=!ready.length;$('#harvestAllBtn').setAttribute('aria-label',seedAction);$('#harvestAllBtn').title=seedAction;
   const fernCount=state.mode==='sandbox'?3:Math.min(3,Math.floor(state.seeds/C.COSTS.fern));$('#addFerns').textContent=fernCount?'Add '+fernCount+' fern'+(fernCount===1?'':'s')+(state.mode==='journey'?' · '+fernCount*C.COSTS.fern+' seeds':' · Free build'):'Add ferns · need 4 seeds';$('#addFerns').disabled=!fernCount;
   $$('.element-card').forEach(b=>b.classList.toggle('unaffordable',state.mode==='journey'&&(C.COSTS[b.dataset.element]||0)>state.seeds));refreshInspector();syncPhoneControls();
@@ -571,8 +654,20 @@ function renderKit(){
     $('#moveLabel').textContent = 'Move ' + C.ELEMENTS[specimen.type].label + ' · choose soil';
   }
   $$('.tabs button').forEach(b=>{const chosen=b.dataset.category===category;b.id='category-'+b.dataset.category;b.setAttribute('aria-selected',String(chosen));b.setAttribute('aria-controls','elementGrid');b.setAttribute('tabindex',chosen?'0':'-1');});$('#elementGrid').setAttribute('aria-labelledby','category-'+category);$('#kitCaption').textContent=category==='plants'?'Choose a plant, then click soil or find a spot.':category==='terrain'?'Choose a tool, then tap or drag on the soil.':'Give a neighbor a habitat to call home.';
-  $('#elementGrid').style.setProperty('--slots',Math.min(items().length,6));$('#elementGrid').innerHTML=items().map((type,i)=>{const cost=state.mode==='sandbox'?0:C.COSTS[type]||0;return'<button class="element-card '+(selected===type?'active ':'')+(cost?'priced ':'')+(cost>state.seeds?'unaffordable':'')+'" data-element="'+type+'" aria-label="'+C.ELEMENTS[type].name+(cost?' · '+cost+' seeds':'')+'" aria-pressed="'+(selected===type)+'"><span class="card-key">'+(i<9?i+1:'')+'</span><span class="card-check">✓</span><div class="element-art">'+art(type)+'</div><span class="element-label">'+C.ELEMENTS[type].label+'</span>'+(cost?'<span class="card-price">'+cost+icon('seed')+'</span>':'')+'</button>';}).join('');
-  if (previousCard) $('#elementGrid').querySelector('[data-element="'+previousCard+'"]')?.focus({preventScroll:true});
+  // Keep the scrolled catalog in place. Selecting a tool only changes its
+  // pressed state, so the illustrated cards can stay mounted.
+  const grid=$('#elementGrid'),types=items(),layout=state.mode+'-'+types.join('-');
+  if(grid.dataset.layout!==layout){
+    grid.dataset.layout=layout;
+    grid.style.setProperty('--slots',Math.min(types.length,6));grid.innerHTML=types.map((type,i)=>{const cost=state.mode==='sandbox'?0:C.COSTS[type]||0;return'<button class="element-card '+(selected===type?'active ':'')+(cost?'priced ':'')+(cost>state.seeds?'unaffordable':'')+'" data-element="'+type+'" aria-label="'+C.ELEMENTS[type].name+(cost?' · '+cost+' seeds':'')+'" aria-pressed="'+(selected===type)+'"><span class="card-key">'+(i<9?i+1:'')+'</span><span class="card-check">✓</span><div class="element-art">'+art(type)+'</div><span class="element-label">'+C.ELEMENTS[type].label+'</span>'+(cost?'<span class="card-price">'+cost+icon('seed')+'</span>':'')+'</button>';}).join('');
+    if(previousCard)grid.querySelector('[data-element="'+previousCard+'"]')?.focus({preventScroll:true});
+  }else{
+    for(const card of grid.querySelectorAll('[data-element]')){
+      const active=card.dataset.element===selected;
+      card.classList.toggle('active',active);
+      card.setAttribute('aria-pressed',String(active));
+    }
+  }
   const def=C.ELEMENTS[selected]||{name:selected==='inspect'?'Get to know your world':selected==='move'?'Find a new home':'Explore your garden',description:selected==='inspect'?'Inspect a plant or landscape element, collect seeds, trim a bonsai, or move a specimen.':selected==='move'?'Tap dry soil to move this element. Escape cancels the move.':'Drag to turn the bowl. Click a plant to see how it’s growing.'};
   $('#elementName').textContent=def.name;$('#elementDescription').textContent=def.description;const pref=$('#elementPreference');pref.hidden=def.category!=='plants';if(!pref.hidden)pref.innerHTML=icon('droplet')+(def.water>.65?'Moist soil':def.water<.35?'Dry soil':'Light watering')+'<span class="pref-divider">·</span>'+icon('sun')+(def.sun>.7?'Bright light':def.sun<.5?'Shade':'Soft light');
   const sculpt=sculptTools.includes(selected);$('#brushControl').hidden=!sculpt;$('#placementTools').hidden=!def||def.tool||['observe','inspect','move'].includes(selected);$('#sizeValue').textContent=size.toFixed(1)+'×';$$('[data-brush]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.brush)===brush));
@@ -658,6 +753,7 @@ function queuePreview(clientX,clientY){
 function applyBrush(p){if(!p||!editingAllowed())return;const now=performance.now(),elapsed=C.clamp((now-lastBrush)/1000,.01,.16),from=strokePainted||p,distance=Math.hypot(p.x-from.x,p.z-from.z),steps=Math.max(1,Math.ceil(distance/Math.max(.04,brush*.18))),strength=Number($('#brushStrength')?.value||50)/50,falloff=Number($('#brushFalloff')?.value||2);let touched=false;for(let k=1;k<=steps;k++)for(let j=0;j<(selected==='pond'?4:1);j++)touched=C.sculpt(state,from.x+(p.x-from.x)*k/steps,from.z+(p.z-from.z)*k/steps,selected,brush,1.2*elapsed*strength/steps,falloff)||touched;if(touched){strokeChanged=true;world.refreshTerrain();changed({defer:true});}strokePainted={x:p.x,z:p.z};world.showBrush(p,selected,brush);lastBrush=now;}
 
 function startBrush(point,id){
+  if(suggestion?.hill)clearSuggestion();
   snapshot();stroke=true;strokeChanged=false;strokePoint=point;strokePainted=null;
   lastBrush=performance.now()-70;world.camera.detachControl();if(id!==undefined)canvas.setPointerCapture(id);applyBrush(point);
 }
@@ -665,7 +761,7 @@ function finishStroke(announce=false){
   if(!stroke)return;stroke=false;strokePoint=null;strokePainted=null;world.camera.attachControl(canvas,true);world.showBrush(null);
   if(strokeChanged){handleEvents(C.recordSculpt(state));sealHistory(true);changed();refreshUI();if(announce){if(state.mission===1&&state.stats.sculpted&&!state.stats.care)select('observe');else toast('Soil shaped.');}}strokeChanged=false;
 }
-function doHistory(back=true){if(!requireEditing())return;hideSprout();$('#lastReward').hidden=true;clearSuggestion();sealHistory();const from=back?undo:redo,to=back?redo:undo;if(!from.length)return;const entry=from.pop();state=entry.kind==='world'||!entry.edit?C.validate(JSON.parse(back?entry.before:entry.after)):C.validate(window.VerdantWorkspace.applyEdit(state,entry.edit,back));if(entry.kind==='world')workspace?.applyPreferences(state);workspace?.savePreferences(state);to.push(entry);syncCare();world.rebuild(state);brush=state.brush;closeInspector();movingId=null;if(selected==='move')selected='inspect';renderKit();refreshUI();historyButtons();changed();toast((back?'Undid ':'Redid ')+entry.label+'.');}
+function doHistory(back=true){if(!requireEditing())return;hideSprout();$('#lastReward').hidden=true;clearSuggestion();sealHistory();const from=back?undo:redo,to=back?redo:undo;if(!from.length)return;const entry=from.pop();state=entry.kind==='world'||!entry.edit?C.validate(JSON.parse(back?entry.before:entry.after)):C.validate(window.VerdantWorkspace.applyEdit(state,entry.edit,back));if(entry.kind==='world')workspace?.applyPreferences(state);workspace?.savePreferences(state);to.push(entry);syncCare();world.rebuild(state);brush=state.brush;closeInspector();movingId=null;if(selected==='move')selected='inspect';renderKit();refreshUI();historyButtons();changed();toast(back&&entry.label==='raise hill'?'Hill removed. Chapter credit kept.':(back?'Undid ':'Redid ')+entry.label+'.');}
 function doCare(type){if(!requireEditing())return;syncCare();snapshot();const events=C.care(state,type);if(type==='mist')world.mist();if(type==='vent')world.vent?.();const messages={mist:'A little rain. Water replenished.',vent:'A breath of fresh air. Soil moisture reduced.',feed:'A fresh little meal. Food replenished.',tidy:'A clean, comfortable home.',revive:'A fresh start. Your landscape and journey are kept.'};state.careUpdatedAt=Date.now();handleEvents(events,messages[type]);changed();refreshUI();}
 function toggleMode(){if(!requireEditing())return;snapshot();state.mode=state.mode==='journey'?'sandbox':'journey';renderKit();refreshUI();changed();toast(state.mode==='journey'?'Garden Journey: planting spends seeds. Harvest plants for more.':'Free build: unlimited planting. Your journey progress is kept.');if($('#guideDialog').open)renderGuide();}
 function cycleWeather(){if(!requireEditing())return;snapshot();state.weather=['auto','clear','rain'][(['auto','clear','rain'].indexOf(state.weather)+1)%3];world.updateClimate(true);refreshUI();const saved=save();note('Weather set to '+state.weather);if(saved)toast(state.weather==='auto'?'Procedural weather follows your seed and season.':state.weather==='rain'?'Rain is falling. Water will soak into the soil.':'Clear skies. The landscape will dry gradually.');if($('#guideDialog').open)renderGuide();}
@@ -973,7 +1069,9 @@ function bind(){
   $('#saveSettingsBtn').addEventListener('click',()=>save(true));$$('[data-settings-tab]').forEach(button=>button.addEventListener('click',()=>setSettingsTab(button.dataset.settingsTab)));$('.settings-tabs').addEventListener('keydown',event=>{const buttons=[...$$('[data-settings-tab]')],at=buttons.indexOf(event.target);if(at<0||event.ctrlKey||event.metaKey||event.altKey||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();event.stopPropagation();const index=event.key==='Home'?0:event.key==='End'?buttons.length-1:(at+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;buttons[index].click();buttons[index].focus();});$('#careToggle').addEventListener('click',toggleCare);$('#closeCare').addEventListener('click',()=>closeCare(true));$('#kitToggle').addEventListener('click',toggleTray);$('#growthSelect').addEventListener('change',e=>changeDisplay('growthRate',Number(e.target.value)));$('#lightingSelect').addEventListener('change',e=>changeDisplay('lighting',e.target.value));$('#graphicsSelect').addEventListener('change',e=>changeDisplay('graphics',e.target.value));$('#glassSelect').addEventListener('change',e=>changeDisplay('glassVisible',e.target.value==='true'));$('#motionSelect').addEventListener('change',e=>changeDisplay('motion',e.target.value));$('#matureSelect').addEventListener('change',e=>changeDisplay('maturePreview',e.target.value==='true'));$('#focusOne').addEventListener('click',()=>{const id=inspectId;closeInspector();world.lookCloser(id);refreshUI();});$('#trimBonsai').addEventListener('click',()=>shapeBonsai());$('#regrowBonsai').addEventListener('click',()=>shapeBonsai(true));
   $('#rotateLeft').addEventListener('click',()=>turn(-Math.PI/4));$('#rotateRight').addEventListener('click',()=>turn(Math.PI/4));$('#sizeDown').addEventListener('click',()=>buildSize(-.1));$('#sizeUp').addEventListener('click',()=>buildSize(.1));$('#harvestAllBtn').addEventListener('click',()=>{if(state.entities.some(C.isReady)&&!(state.careMode==='pet'&&!state.careState.alive))harvest();else replenishSeeds();});$('#addFerns').addEventListener('click',plantFernPatch);$('#editGardenBtn').addEventListener('click',()=>{closeCare();canvas.focus?.({preventScroll:true});});$('#harvestOne').addEventListener('click',()=>harvest(inspectId));$('#closeInspect').addEventListener('click',()=>closeInspector(true));$('#removeOne').addEventListener('click',()=>removeEntity(inspectId));$('#cancelMove').addEventListener('click',cancelMove);$('#moveOne').addEventListener('click',()=>{select('move',inspectId);$('#cancelMove').focus?.({preventScroll:true});});
   ['#guideBtn','#walletBtn','#rankBtn','#journalToggle','#journalOpen'].forEach(id=>$(id).addEventListener('click',()=>openGuide('journey')));$$('[data-guide]').forEach(b=>b.addEventListener('click',()=>{guideTab=b.dataset.guide;renderGuide();}));$('#guideContent').addEventListener('click',e=>{const species=e.target.closest('[data-guide-species]'),action=e.target.closest('[data-world-action]');if(species){const type=species.dataset.guideSpecies;category=C.ELEMENTS[type].category==='plants'?'plants':'life';select(type);$('#guideDialog').close();return;}if(action?.dataset.worldAction==='care'){$('#guideDialog').close();if(!document.body.classList.contains('care-open'))toggleCare();setSettingsTab('garden');}if(action?.dataset.worldAction==='refill')replenishSeeds();if(action?.dataset.worldAction==='harvest')harvest();if(action?.dataset.worldAction==='sound')toggleSound();if(action?.dataset.worldAction==='mode')toggleMode();if(action?.dataset.worldAction==='weather')cycleWeather();if(action?.dataset.worldAction==='help'){$('#guideDialog').close();openDialog('#helpDialog');}});$('#guideContent').addEventListener('change',e=>{if(e.target.dataset.setting==='careMode'){changeCareMode(e.target.value);return;}if(e.target.dataset.setting){changeDisplay(e.target.dataset.setting,e.target.dataset.setting==='growthRate'?Number(e.target.value):['glassVisible','maturePreview'].includes(e.target.dataset.setting)?e.target.value==='true':e.target.value);return;}if(e.target.id==='wildToggle'){if(!requireEditing())return;snapshot();state.wildGrowth=e.target.checked;changed();toast(state.wildGrowth?'Your landscape can spread and evolve again.':'Self-seeding and rain erosion are paused.');}});
-  $$('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));$$('dialog').forEach(d=>{d.addEventListener('beforetoggle',event=>{if(event.newState==='open'){closeCare();closeInspector();cancelCanvasGesture();}});d.addEventListener('close',()=>{cancelCanvasGesture();world?.resize();});});$$('dialog').forEach(d=>d.addEventListener('click',e=>{const r=d.getBoundingClientRect();if(e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close();}));
+  $$('[data-close]').forEach(b=>b.addEventListener('click',()=>b.closest('dialog').close()));$$('dialog').forEach(d=>{d.addEventListener('beforetoggle',event=>{if(event.newState==='open'){closeCare();closeInspector();cancelCanvasGesture();}});
+    // The demo owns its close handler. It restores the real camera and can open a free preview.
+    if(d.id!=='demoDialog')d.addEventListener('close',()=>{cancelCanvasGesture();world?.resize();});});$$('dialog').forEach(d=>d.addEventListener('click',e=>{const r=d.getBoundingClientRect();if(e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close();}));
   $('#pauseBtn').addEventListener('click',()=>{if(!requireEditing())return;state.paused=!state.paused;refreshUI();changed();});$$('[data-speed]').forEach(b=>b.addEventListener('click',()=>{if(!requireEditing())return;state.speed=Number(b.dataset.speed);state.paused=false;refreshUI();changed();}));$('#nightBtn').addEventListener('click',cycleLighting);
   $('#sunlight').addEventListener('pointerdown',()=>{if(editingAllowed())snapshot('change sunlight');});$('#sunlight').addEventListener('keydown',event=>{if(!event.repeat&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key))snapshot('change sunlight');});$('#sunlight').addEventListener('change',()=>{sealHistory(undo.at(-1)?.label==='change sunlight');save();});$('#sunlight').addEventListener('input',e=>{if(!requireEditing())return;state.sun=Number(e.target.value)/100;world.updateClimate(true);refreshUI();changed({defer:true});});$$('[data-brush]').forEach(b=>b.addEventListener('click',()=>{brush=state.brush=Number(b.dataset.brush);$$('[data-brush]').forEach(x=>x.classList.toggle('selected',x===b));changed();}));
   $$('input[name=biome]').forEach(r=>r.addEventListener('change',()=>$$('.biome-card').forEach(e=>e.classList.toggle('selected',e.querySelector('input').checked))));$('#shuffleSeed').addEventListener('click',()=>$('#seedInput').value=String(Math.floor(100000+Math.random()*899999)));$('#worldForm').addEventListener('submit',e=>{e.preventDefault();if(changeWorld(C.generate($('#seedInput').value,$('input[name=biome]:checked').value,$('input[name=gameMode]:checked').value,$('input[name=careMode]:checked').value,{vesselShape:$('#newVesselShape').value,vesselSize:$('#newVesselSize').value,baseStyle:$('#newBaseStyle').value}),'A different seed. A new little possibility.'))$('#worldDialog').close();});$('#exportBtn').addEventListener('click',exportWorld);$('#importBtn').addEventListener('click',()=>$('#importInput').click());$('#importInput').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>2*1024*1024)throw Error('This file is too large for a Verdant world.');const next=C.validate(JSON.parse(await file.text()));if(changeWorld(next,'Welcome back. Your world and journey are restored.'))$('#worldDialog').close();}catch(err){toast(err instanceof SyntaxError?'Choose a Verdant JSON world file.':err.message);}e.target.value='';});
@@ -983,7 +1081,7 @@ function bind(){
       if (pointer) {pointer.moved = true; pointer.brushStart = null;}
       finishStroke();
       lastHover = pendingPreview = null;
-      world.showBrush(null);
+      if(!suggestion)world.showBrush(null);
       return;
     }
     if (event.button !== 0 || document.body.classList.contains('ui-hidden') || $('dialog[open]')) return;

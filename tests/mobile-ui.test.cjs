@@ -93,8 +93,12 @@ async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
    assert.equal(a.world.state,garden);
    assert.equal(JSON.stringify(garden),before);
    assert(a.$('#undoBtn').disabled);
-   a.click('#stepAction');a.click('#stepAction');
+   assert.match(a.$('#stepAction').textContent,/^Plant here/,'the free first spot survives dialog cleanup');
+   assert(!a.$('#nextSite').hidden&&a.world.ghostVisible);
    assert(a.$('#playDemo').hidden);
+   assert.equal(a.data.get(S.KEY),saved,'the handoff is only a preview');
+   a.click('#stepAction');
+   assert.equal(garden.stats.planted,1);
    if(width<=900){a.click('#phoneTools');a.click('[data-phone-action=playDemo]');}
    else{a.click('#helpBtn');a.click('#helpDemo');}
    assert(a.$('#demoDialog').open);
@@ -103,6 +107,45 @@ async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
    assert.equal(garden.stats.planted,1);
    a.click('#undoBtn');
    assert.equal(a.world.state.entities.length,JSON.parse(before).entities.length,'practice leaves the real undo history intact');
+ }
+ // Test the visible phone controls through the second chapter.
+ {
+   const a=await app({noSavedWorld:true,width:390});
+   assert.equal(a.$('#phoneSaved').textContent,'Saved');
+   assert(a.$('#phoneSky').textContent.length);
+   const card=a.$('[data-element=moss]');
+   for(const type of ['Moss','Fern','Wildflower']){
+     a.click('#stepAction');
+     assert.equal(a.$('#phoneToolName').textContent.split(' · ')[0],type);
+     assert.match(a.$('#phoneSiteFacts').textContent,/% light · .*% moisture/);
+     assert.match(a.$('#phoneToolHint').textContent,/fit|Prefers|overlap/);
+     assert.equal(a.$('[data-element=moss]'),card,'no catalog rebuild between suggestions');
+     a.click('#stepAction');
+   }
+   const g=a.world.state,prior=a.data.get(S.KEY),terrain=g.heights.slice();
+   assert.equal(a.$('#stepAction').textContent,'Raise soil');
+   a.click('#stepAction');
+   assert(a.$('#phoneSiteFacts').hidden);
+   assert.equal(a.$('#stepAction').textContent,'Raise here');
+   a.click('#nextSite');a.click('#cancelSite');
+   assert.equal(a.data.get(S.KEY),prior);
+   assert.deepEqual(terrain,g.heights);
+   a.click('#stepAction');a.click('#sitePin');
+   assert.equal(g.stats.sculpted,1);
+   assert.notDeepEqual(terrain,g.heights);
+   assert.equal(g.seeds,JSON.parse(prior).seeds);
+   assert.equal(JSON.parse(a.data.get(S.KEY)).stats.sculpted,1);
+   assert.match(a.$('#stepAction').textContent,/Mist|Vent/);
+   a.click('#phoneUndo');
+   assert(a.world.state.heights.every((y,i)=>Math.abs(y-terrain[i])<1e-10));
+   assert.equal(a.world.state.stats.sculpted,1);
+   assert.match(a.$('#toast').textContent,/credit kept/);
+   const manual=await app({existingData:new Map([[S.KEY,prior]])});
+   manual.click('#stepAction');manual.pointer(0,0);
+   assert.equal(manual.world.state.stats.sculpted,1,'manual taps still work with the suggested hill');
+   assert(manual.$('#cancelSite').hidden);
+   manual.store.fail=S.KEY;manual.click('#stepAction');
+   assert.equal(manual.$('#phoneSaved').textContent,'Not saved');
  }
  const guided=await app({noSavedWorld:true});
  const first=JSON.stringify(guided.world.state);

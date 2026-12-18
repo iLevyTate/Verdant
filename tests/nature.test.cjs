@@ -2,6 +2,24 @@ const assert=require('node:assert/strict');
 const {Canvas}=require('@napi-rs/canvas');
 const C=require('../core.js'),M=require('../memories.js'),S=require('../saves.js');
 const clone=s=>JSON.parse(JSON.stringify(s));
+for(const biome of Object.keys(C.BIOMES)){
+  const s=C.generate('240816',biome);
+  for(let i=0;i<3;i++){
+    const type=C.gardenStep(s).type,{e}=C.plantingSites(s,type)[0];
+    assert(C.place(s,type,e.x,e.z).ok);
+  }
+  const before=clone(s),hills=C.hillSites(s);
+  assert(hills.length>0&&hills.length<=4);
+  assert.deepEqual(C.hillSites(s),hills);
+  assert.deepEqual(s,before);
+  for(const {e,radius} of hills){
+    assert(C.insideFootprint(e.x,e.z,s,radius));
+    assert(e.y>s.water);
+    for(const other of s.entities)assert(Math.hypot(e.x-other.x,e.z-other.z)>radius+C.rootRadius(other));
+  }
+  s.water=1;s.heights.fill(.4);
+  assert.deepEqual(C.hillSites(s),[]);
+}
 function garden(){
   const s=C.generate('test','woodland','sandbox');
   s.entities=[];s.heights.fill(1);s.soil.fill(.55);

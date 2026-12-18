@@ -1,5 +1,5 @@
 /* The dock and its tool readout belong to the compact layout. */
-.phone-dock, .phone-context { display: none; }
+.phone-dock, .phone-context, .phone-sky, #phoneSaved { display: none; }
 
 @media (max-width: 900px) {
   body {
@@ -40,7 +40,21 @@
   }
   .world-heading h1 {font-size:clamp(25px,6vw,36px);letter-spacing:-.035em;color:var(--phone-ink);margin:0;white-space:normal;line-height:1.1}
   .app-shell .world-heading .world-biome {display:inline-flex;pointer-events:auto;min-height:44px;margin:0;font-size:13px;color:var(--phone-muted)}
-  .world-biome #seedLabel {font-size:11px}
+  .app-shell .world-heading :is(#seedLabel,.tiny-divider){display:none}
+  .topbar .top-actions #walletBtn>span:last-child{display:inline;font-size:13px}
+  .app-shell .world-heading h1{overflow-wrap:anywhere}
+  .world-heading .phone-sky,.world-heading #phoneSaved{
+    display:inline-flex;align-items:center;gap:5px;float:right;
+    color:var(--phone-muted);font-size:13px;line-height:1.2;
+  }
+  .world-heading .phone-sky{margin:6px 0 0 8px}
+  #phoneSkyIcon,#phoneSkyIcon svg{display:block;width:17px;height:17px}
+  .world-heading #phoneSaved{min-height:44px;font-size:12px}
+  #phoneSaved[data-state=saved]::before{content:"✓";font-weight:700}
+  #phoneSaved[data-state=error]{font-weight:700;color:#a54425}
+  .night-ui #phoneSaved[data-state=error]{color:#ffc1a0}
+  .phone-context #phoneSiteFacts{font-size:12px;font-variant-numeric:tabular-nums}
+  .phone-context #phoneToolHint:has(+ #phoneSiteFacts:not([hidden])){color:var(--phone-accent);font-weight:600}
   .app-shell .world-heading :is(.rank-chip,.care-status-chip), .app-shell :is(.scene-actions,.bottom-bar,.journal,.harvest-button) {display:none!important}
 
   .phone-dock,.phone-context,.app-shell .kit,.care-open .vitals,#inspector {
@@ -126,7 +140,23 @@
   .phone-context #gardenActions {gap:4px}
   .phone-context:has(#cancelSite:not([hidden])) #gardenActions {flex:1 1 180px}
   .phone-context:has(#cancelSite:not([hidden])) .phone-tool-caption {flex:1 1 130px}
-  .app-shell .world-toast,.world-toast {bottom:auto;top:calc(146px + env(safe-area-inset-top));width:max-content;max-width:calc(100vw - 38px)}
+  .app-shell .world-toast,.world-toast {bottom:auto;top:calc(146px + env(safe-area-inset-top));width:max-content;max-width:calc(100vw - 38px);box-sizing:border-box}
+  .phone-context #stepAction{white-space:normal}
+  @media (max-width:370px){
+    #phoneSky{display:none}
+    .world-heading #phoneSaved{font-size:11px}
+    .phone-context #phoneSiteFacts{grid-column:2;grid-row:2;text-align:right}
+    .phone-context:has(#phoneSiteFacts:not([hidden])) .phone-tool-caption{grid-template-columns:auto 1fr}
+    .phone-context:has(#phoneSiteFacts:not([hidden])) #phoneToolName{grid-column:1/-1}
+  }
+  @media (max-height:640px) and (orientation:portrait) {
+    .app-shell .world-toast{top:calc(56px + env(safe-area-inset-top));line-height:1.35;width:calc(100vw - 24px);max-width:none;padding:9px 12px}
+    .app-shell:has(.world-toast.visible) .world-heading :is(h1,.phone-sky){opacity:0}
+  }
+  @media (orientation:landscape) and (max-height:549px){
+    .world-heading .phone-sky,.world-heading #phoneSaved{display:none}
+    .app-shell .world-toast{left:auto;right:var(--phone-right);top:calc(60px + env(safe-area-inset-top));max-width:var(--phone-rail);transform:none;padding:7px 9px}
+  }
   .app-shell .world-heading #myPlants:not([hidden]){min-height:42px;margin-left:8px}
   .world-heading:has(#myPlants:not([hidden])) :is(#seedLabel,.tiny-divider){display:none}
   .world-heading .world-biome{vertical-align:middle}
