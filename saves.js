@@ -73,8 +73,14 @@
       }catch(error){return failure('storage-failed',error);}
     }
     function createSnapshot(state){if(!canWrite())return failure('other-tab');if(!loaded||blocked)return failure('recovery-required');try{if(storage().getItem(KEY)!==expected)return failure('conflict');const data=JSON.stringify(state);parse(data);return remember(data,'Saved restore point',true)?{ok:true}:failure('storage-failed');}catch(error){return failure('storage-failed',error);}}
+    function preview(id){
+      try{
+        const data=[LATEST,BACKUP,CHECKPOINT,RECOVERY].includes(id)?storage().getItem(id):history().find(row=>row.id===id)?.data;
+        return data?parse(data):null;
+      }catch{return null;}
+    }
     function restoreSnapshot(id){try{const data=[LATEST,BACKUP,CHECKPOINT,RECOVERY].includes(id)?storage().getItem(id):history().find(row=>row.id===id)?.data;return data?restoreFromRaw(data):failure('no-backup');}catch(error){return failure('storage-failed',error);}}
-    return{load,save,raw,restoreBackup,restoreFromRaw,checkpointOriginal,hasBackup,snapshots,createSnapshot,restoreSnapshot};
+    return{load,save,raw,preview,restoreBackup,restoreFromRaw,checkpointOriginal,hasBackup,snapshots,createSnapshot,restoreSnapshot};
   }
   const api={create,KEY,BACKUP,CHECKPOINT,RECOVERY,HISTORY,LATEST};if(typeof module!=='undefined')module.exports=api;else root.VerdantSaves=api;
 })(typeof window!=='undefined'?window:globalThis);

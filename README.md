@@ -4,7 +4,7 @@
 
 [Play Verdant](https://ilevytate.github.io/Verdant/) · [Download game ZIP](https://github.com/iLevyTate/Verdant/archive/refs/heads/main.zip) · [Social preview image](assets/verdant-social-botanical.jpg)
 
-A mobile-first, procedural 3D terrarium game. Build a planted landscape with soil, stone, driftwood, and water, then follow the Garden Journey. Wildlife is temporarily paused while the game focuses on botanical and terrain realism.
+A mobile-first, procedural 3D terrarium game. Build a planted landscape with soil, stone, driftwood, and water, then follow the Garden Journey. Bees, butterflies, ladybugs and fireflies visit suitable plants as the light and weather change.
 
 **Plain HTML, CSS, and JavaScript. No Jekyll, Ruby, framework, compilation, or backend is required to host the game.** The Babylon.js engine and environment lighting are bundled locally, and the interface uses device fonts with no external font requests.
 
@@ -64,7 +64,7 @@ See the [complete implementation record](docs/IMPLEMENTATION_4.md) for all fourt
 - **Graphics and interaction audit:** faster canopy fitting with the same glass clearance, identical procedural texture pixels with less generation work, shared rain geometry, and soil color updates without rebuilding terrain. Camera framing follows panel sizes and device safe areas; photo view uses the full safe viewport. Primary touch controls are larger, secondary text is clearer, and phones open in Observe mode. Startup recovery can download the original save and check for updates when 3D rendering cannot start. See [quality audit](QUALITY_AUDIT.md) for evidence and remaining device checks.
 - **Placement and camera refinement:** previews now use the exact next specimen's variant, starting size, health, pruning, and terrain adjustment. Individual clover, grass, flower, and mushroom stems meet local ground heights while keeping their shapes. Close-ups follow growth and pruning, survive phone rotation and graphics changes, and reset to the complete terrarium. Photo mode prevents planting/sculpting taps; mouse ray queries and previews are coalesced to one display frame.
 - **Rendering follow-up:** corrected inward-facing botanical and soil surfaces, continuous branch geometry and bark UVs, correctly oriented driftwood cuts, single-layer glass geometry, and water/background color processing. The new rendering regression suite checks these cases and repeated graphics switching without changing saved worlds.
-- **Animals are temporarily removed from play.** Wildlife is not rendered, generated, selectable, counted, or used for placement/ecology. Every animal record in an existing save remains intact, including identity, position, variant, size, health, and paid seeds. No save key or terrain data is reset.
+- **Visiting insects** arrive on their own. Older placeable animals remain archived. Every animal record in an existing save remains intact, including identity, position, variant, size, health, and paid seeds. No save key or terrain data is reset.
 - **All nine plant models have been rebuilt:** arching fern fronds, fine moss shoots on an irregular cushion, clover leaflets, curved daisy petals and stamens, detailed mushroom caps/gills, branched juniper sprays, ribbed/spined cacti, solid waxy succulent leaves, and folded grass blades. Bark, foliage, and flower parts use separate physically based surfaces with UVs and fine surface detail. Groundcover conforms to local slopes.
 - **Scanned soil, bark, stone, and desert sand:** twelve bundled 1K maps provide color, normal detail, and ambient-occlusion/roughness/metal channels. Mineral grit and leaf litter add small real geometry. All maps are included in offline/PWA downloads. See [asset credits](assets/ATTRIBUTION.md).
 - **More natural light and water:** restrained color grading, leaf translucency, directional contact shadows, depth-tinted clear water, subtle ripples, and a quieter photographic view. Decorative pollen, bloom, and always-visible seed rings are disabled. The harvest control and inspection still expose seed readiness.
@@ -121,9 +121,20 @@ The offline download is about 15 MiB. Updates and garden backups need additional
 - Inspect a plant or landscape element to harvest, move, remove, or open its **Close-up** view. Junipers also offer **Trim bonsai** and **Let regrow**. Reset the camera to return to the complete terrarium.
 - A gold ring marks the selected plant when its seeds are ready. The tray's harvest button collects every ready plant.
 - The sun/moon button cycles Daylight locked → Natural cycle → Moonlight locked. This changes the view rather than skipping time.
-- Pause freezes the procedural simulation. Garden care needs still follow real time. Growth speed and lighting remain independent of the 1×, 5×, and 20× simulation clock.
+- Pause freezes the procedural simulation. Garden care needs follow real time while playing and rest while the game is closed. Growth speed and lighting remain independent of the 1×, 5×, and 20× simulation clock.
 
 Desktop shortcuts: Space pauses, M mists, I inspects, R rotates, −/+ changes element size, H hides the UI, Escape selects Observe, and Ctrl/Command Z or Ctrl/Command Shift Z undo and redo.
+
+## Garden memories and returning to play
+
+Open **Tools → Memories** on a phone or **Settings → Files & tools → Open memories** on desktop. You can also reach the album from **My plants**. Automatic photos follow garden days and changes to the planting. Use **Save memory** for an extra photo. Once two are available, drag the timeline or play the time-lapse. The time-lapse uses the photos and leaves the live garden alone.
+
+Each photo has a matching local restore point. **Restore a garden from a memory** keeps the current save for recovery first. Older backups get a top-down preview in **Backups & restore**. The album keeps the latest 12 memories per garden and 36 overall in IndexedDB. The oldest rotate out as new ones arrive. This feature works offline and sends no photos or saves anywhere. If the browser blocks photo storage, the regular save and backups still operate separately.
+
+- **Planting** shows local soil moisture and light. With mature previews on, a ring marks the projected spread of the grown plant. Try another spot for free.
+- **Wild growth** allows seedlings and occasional amber mushrooms near damp driftwood or golden flowers by sunlit clover and grass. Woodland groundcover changes colour in autumn. Evergreen junipers keep their foliage.
+- **Visiting insects** can be turned off in Memories. Movement respects reduced motion, and performance and battery modes limit the number of simultaneous visitors.
+- **Unwind** controls fade while you watch. Tap or move the pointer to reveal them again. Sound and slow orbit are optional.
 
 On desktop, the top-bar **Settings** button opens Garden, Display, and Files sections. **Terrarium** opens shape, growing area, and base choices directly. Click a plant while in Observe to inspect it. Keys **1–9** choose plants; the left panel's arrow collapses the building tools. **Saved on this device** confirms a completed write; use **Save settings** to retry explicitly. Storage failures keep export/retry controls visible.
 
@@ -141,7 +152,7 @@ App updates reuse `verdant-world-v1`; they do not regenerate the landscape or cl
 
 Worlds save automatically in the current browser. New world offers JSON export and validated import for moving between devices or hosting domains. Earlier saved layouts are preserved and gain the rapid-growth and daylight-lock defaults if those settings are missing.
 
-The procedural terrain and growth simulation runs while the page is visible. Garden care needs catch up from the last saved timestamp when you return, including offline. Self-sustaining worlds remain safe while away. Earlier saves default to Self-sustaining to avoid retroactive neglect. The scene limit is 220 visible elements, and natural spreading is capped at thirty offspring. Up to 220 archived animals can be retained separately without consuming planting or self-seeding capacity.
+After five minutes away, an unpaused garden grows a little on return, up to half a garden day. The elapsed time calculation ignores fast-forward. Both care modes rest while the game is hidden or closed. Rain can soak the soil during a break, while erosion waits until you resume playing. Plants can gain health while you are away and never lose it. Earlier saves default to Self-sustaining to avoid retroactive neglect. The scene limit is 220 visible elements, and natural spreading is capped at thirty offspring. Up to 220 archived animals can be retained separately without consuming planting or self-seeding capacity.
 
 ## Development and checks
 

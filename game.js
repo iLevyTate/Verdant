@@ -71,7 +71,7 @@ const workspace=window.VerdantWorkspace?.create(()=>localStorage,C.validate);
 const editingAllowed=()=>workspace?.editable!==false&&window.VerdantPWA?.canEdit!==false;
 const saveStore=window.VerdantSaves.create(()=>localStorage,C.validate,editingAllowed),undo=[],redo=[],canvas=$('#world');
 let saveProblemShown=false;
-let worldLoad=null;
+let worldLoad=null,memories,arrival,quietTimer;
 let state,world,selected='fern',category='plants',brush=.85,rotation=0,size=1,inspectId=null,movingId=null,guideTab='journey';
 let previewFrame=null,pendingPreview=null,strokePainted=null;
 let toastTimer,saveTimer,lastSave=0,lastSaveAttempt=0,lastToast=0,stroke=false,strokeChanged=false,strokePoint=null,lastBrush=0,pointer=null,ambient=null,lastHover=null,lastWeather=null;
@@ -88,7 +88,7 @@ function requireEditing(){if(editingAllowed()&&!world?.contextLost)return true;t
 function saveFeedback(status,text){const label=$('#saveStatus');label.dataset.state=status;if(label.textContent!==text)label.textContent=text;$$('[data-settings-save-status]').forEach(e=>{e.dataset.state=status;if(e.textContent!==text)e.textContent=text;});}
 function save(announce=false,checkpoint=false,next=state){
   if(next===state){sealHistory();workspace?.savePreferences(state);}clearTimeout(saveTimer);lastSaveAttempt=performance.now();const result=saveStore.save(next,{checkpoint,manual:announce});
-  if(result.ok){lastSave=performance.now();saveProblemShown=false;$('#saveWarning').hidden=result.historySaved!==false&&result.mirrorSaved!==false&&!workspace?.preferenceError;if(workspace?.preferenceError)$('#saveWarningText').textContent='Your garden is saved, but device settings could not be confirmed. Retry saving or export a copy.';else if(result.historySaved===false||result.mirrorSaved===false)$('#saveWarningText').textContent='Your garden is saved. There wasn’t room to confirm every backup. Export a copy or free storage.';saveFeedback('saved','Saved on this device');if($('#lastSavedInfo'))$('#lastSavedInfo').textContent='Last saved '+new Date().toLocaleTimeString()+'.';if(announce)toast(workspace?.preferenceError?'Your garden is saved. Device settings need a retry.':'Your garden and settings are saved.');return true;}
+  if(result.ok){lastSave=performance.now();memories?.saved();saveProblemShown=false;$('#saveWarning').hidden=result.historySaved!==false&&result.mirrorSaved!==false&&!workspace?.preferenceError;if(workspace?.preferenceError)$('#saveWarningText').textContent='Your garden is saved, but device settings could not be confirmed. Retry saving or export a copy.';else if(result.historySaved===false||result.mirrorSaved===false)$('#saveWarningText').textContent='Your garden is saved. There wasn’t room to confirm every backup. Export a copy or free storage.';saveFeedback('saved','Saved on this device');if($('#lastSavedInfo'))$('#lastSavedInfo').textContent='Last saved '+new Date().toLocaleTimeString()+'.';if(announce)toast(workspace?.preferenceError?'Your garden is saved. Device settings need a retry.':'Your garden and settings are saved.');return true;}
   $('#saveWarning').hidden=false;$('#saveWarningText').textContent=result.code==='conflict'?'Another tab saved a different world. Export this copy, then load the saved world to continue safely.':'Browser storage could not save your changes. Export a copy now, then retry saving.';$('#loadSavedCopy').hidden=result.code!=='conflict';
   saveFeedback('error',result.code==='conflict'?'Another tab changed this world':'Not saved · retry or export');
   if(announce||!saveProblemShown){toast(result.code==='conflict'?'Another tab saved this world. Export this copy or reload before saving.':'Saving is unavailable. Export your world before leaving.');saveProblemShown=true;}return false;
@@ -97,6 +97,22 @@ window.addEventListener('verdant:save',event=>{const ok=state?save(false,!!event
 function showSaveRecovery(result){
   $('#loading').hidden=true;$('#recoveryMessage').textContent=result.code==='storage-unavailable'?'Browser storage is unavailable. Your saved world has not been replaced. Restore storage access and retry.':'Your existing saved world could not be loaded safely. It has not been replaced with a new world. Download a copy, retry, or restore an available backup.';
   $('#downloadRecovery').disabled=saveStore.raw()===null;$('#restoreBackup').hidden=!result.backupAvailable;openDialog('#saveRecoveryDialog');
+  if(window.VerdantMemories&&result.code!=='storage-unavailable'){
+    window.VerdantMemories.store().list().then(rows=>{
+      for(const row of rows.reverse()){
+        let garden;
+        try{garden=C.validate(JSON.parse(row.data));}catch{continue;}
+        const button=$('#recoverMemory');
+        button.textContent='Restore garden from '+new Date(row.time).toLocaleDateString()+' · '+window.VerdantMemories.describe(garden);
+        button.hidden=false;
+        button.onclick=()=>{
+          if(saveStore.restoreFromRaw(row.data).ok)location.reload();
+          else $('#recoveryMessage').textContent='Could not safely restore this memory. Check storage space and close other open copies of the game.';
+        };
+        break;
+      }
+    }).catch(()=>{ /* The primary recovery tools remain available. */ });
+  }
 }
 $('#saveRecoveryDialog').addEventListener('cancel',event=>event.preventDefault());
 document.addEventListener('click',event=>{
@@ -117,6 +133,8 @@ $('#recoveryImport').addEventListener('change',async event=>{
 // brush/slider input is batched, then flushed when the gesture commits.
 function changed({defer=false}={}){clearTimeout(saveTimer);saveFeedback('pending','Saving your changes…');if(defer)saveTimer=setTimeout(()=>save(),800);else save();}
 function handleEvents(events=[],action=''){
+  const sprout=events.find(event=>event.type==='birth'&&event.entity.discovery);
+  if(sprout)toast('A new find · '+sprout.entity.discovery);
   for(const event of events){if(event.type==='birth'&&!world.visuals.has(event.entity.id))world.addEntity(event.entity);note(event.type==='mission'?'Chapter complete: '+event.title:event.type==='discovery'?'Discovered: '+event.title:event.title);}
   const wins=events.filter(e=>e.type==='mission'),finds=events.filter(e=>e.type==='discovery');
   const parts=action?[action]:[];
@@ -198,8 +216,10 @@ function bindPlants(){
   });
 }
 function clearSuggestion(){
+  if(suggestion)world?.showBrush(null);
   suggestion=null;
   $('#sitePin').hidden=true;
+  $('#siteHalo').hidden=true;
 }
 function siteReason(site){
   const hints={shade:'Sheltered by a juniper',wetland:'Damp soil at the water’s edge',pollination:'A meadow beside groundcover',compost:'Rich soil beside driftwood',night:'Damp moss after dark'};
@@ -281,16 +301,17 @@ function refreshSteps(progress){
     $('#missionReward').textContent='Unlimited seeds';
   }
   if(site){
-    $('#missionText').textContent=def.label+' · '+siteReason(site)+'. '+(cost?cost+' seeds.':'Free build.');
+    site.conditions=C.localConditions(site.e.x,site.e.z,state);
+    $('#missionText').textContent=def.label+' · '+siteReason(site)+'. '+Math.round(site.conditions.light*100)+'% light · '+Math.round(site.conditions.moisture*100)+'% moisture.';
   }else if(help[step.action])$('#missionText').textContent=help[step.action];
   if(phone){
     if(site){
       $('#phoneToolName').textContent=def.label+(cost?' · '+cost+' seeds':'');
-      $('#phoneToolHint').textContent=siteReason(site);
+      $('#phoneToolHint').textContent=Math.round(site.conditions.light*100)+'% light · '+Math.round(site.conditions.moisture*100)+'% moisture';
     }else if(['observe','inspect'].includes(selected)&&step.action!=='explore'){
       $('#phoneToolName').textContent=title;
       $('#phoneToolHint').textContent=help[step.action]|| (mission?.id==='roots'?'Plant 3 seedlings. Choose any in Build.':mission?.text||'Explore at your own pace.');
-    }else if(manual&&def)$('#phoneToolHint').textContent='Tap soil to plant'+(cost?' · '+cost+' seeds':'');
+    }else if(manual&&def)$('#phoneToolHint').textContent=(def.sun>.7?'Bright light':def.sun<.5?'Shade':'Soft light')+' · '+(def.water>.65?'moist soil':def.water<.35?'dry soil':'light watering');
   }
 }
 function suggestPlant(type){
@@ -306,8 +327,15 @@ function suggestPlant(type){
   select('observe');
   world.resetCamera();
   suggestion={sites,index:0};
+  previewSuggestion();
   refreshUI();
   world.renderDirty=true;
+}
+function previewSuggestion(){
+  const {e}=suggestion.sites[suggestion.index];
+  world.showPreview?.(e,e.type,e.rotation,e.scale/C.ELEMENTS[e.type].scale,true);
+  const site=suggestion.sites[suggestion.index];
+  $('#hintText').textContent=(state.maturePreview!==false?'Ring shows mature width. ':'')+C.plantAdvice(e.type,site.conditions,site.crowded);
 }
 function runStep(){
   const step=currentStep();
@@ -340,6 +368,7 @@ function bindSteps(){
   $('#nextSite').addEventListener('click',()=>{
     if(!suggestion)return;
     suggestion.index=(suggestion.index+1)%suggestion.sites.length;
+    previewSuggestion();
     refreshUI();world.renderDirty=true;
   });
   $('#cancelSite').addEventListener('click',()=>{select('observe');$('#stepAction').focus();});
@@ -352,10 +381,19 @@ function bindSteps(){
     const preview=demo?.step===1?demo:suggestion;
     if(!preview)return;
     const {e}=preview.sites[preview.index],pin=$(demo?'#demoPin':'#sitePin');
-    const p=world.projectSite(e);
-    pin.hidden=!p;
+    const p=world.projectSite(e,!demo),halo=$('#siteHalo');
+    if(pin.hidden===!!p)pin.hidden=!p;
+    if(halo.hidden===!!p?.width)halo.hidden=!p?.width;
     if(p){
-      pin.style.transform='translate3d('+p.x+'px,'+p.y+'px,0) translate(-50%,-100%)';
+      const position='translate3d('+p.x+'px,'+p.y+'px,0)';
+      const lift=p.width?Math.min(32,Math.max(14,p.height/2+5)):0;
+      const marker=position+' translate(-50%,-100%) translateY(-'+lift+'px)';
+      if(pin.style.transform!==marker)pin.style.transform=marker;
+      if(p.width){
+        if(halo.style.width!==p.width+'px')halo.style.width=p.width+'px';
+        if(halo.style.height!==p.height+'px')halo.style.height=p.height+'px';
+        halo.style.transform=position+' translate(-50%,-50%)';
+      }
       if(pin.dataset.type!==e.type){
         pin.dataset.type=e.type;
         pin.setAttribute('aria-label','Plant '+C.ELEMENTS[e.type].label+' at the marked spot');
@@ -608,13 +646,13 @@ function placeSpecimen(type,x,z,options){
   const action=def.label+(def.category==='plants'?' planted':' added')+(result.entity.paid?' −'+result.entity.paid:'');
   handleEvents(result.events,action);refreshUI();return result;
 }
-function previewAt(p){lastHover=p;if(document.body.classList.contains('ui-hidden')||!p||['observe','inspect','erase'].includes(selected)){world.showBrush(null);return;}if(sculptTools.includes(selected)){if(world.preview)world.preview.isVisible=false;if(world.matureGhost)world.matureGhost.isVisible=false;world.showBrush(p,selected,brush);return;}
+function previewAt(p){if(suggestion)return;lastHover=p;if(document.body.classList.contains('ui-hidden')||!p||['observe','inspect','erase'].includes(selected)){world.showBrush(null);return;}if(sculptTools.includes(selected)){if(world.preview)world.preview.isVisible=false;if(world.matureGhost)world.matureGhost.isVisible=false;world.showBrush(p,selected,brush);return;}
   const existing=movingId!==null?state.entities.find(e=>e.id===movingId):null,type=existing?.type||selected,check=checkPlacement(type,p.x,p.z,existing);world.showPreview(p,type,existing?.rotation??rotation,size,check.ok,existing);
-  if(window.innerWidth>900){const c=check.conditions;$('#hintText').textContent=!check.ok?check.reason:!C.ELEMENTS[type]?.creature&&c?'This spot · '+Math.round(c.moisture*100)+'% moisture · '+Math.round(c.light*100)+'% light · '+Math.round((check.fit||0)*100)+'% fit'+(check.crowding?' · Crowded foliage; roots have room':''):'A little room for a new neighbor';}
+  if(window.innerWidth>900){const c=check.conditions;$('#hintText').textContent=!check.ok?check.reason:!C.ELEMENTS[type]?.creature&&c?Math.round(c.moisture*100)+'% moisture · '+Math.round(c.light*100)+'% light · '+C.plantAdvice(type,c,check.crowding):'A little room for a new neighbor';}
 }
 function queuePreview(clientX,clientY){
   pendingPreview={clientX,clientY};if(previewFrame!==null)return;
-  const update=()=>{previewFrame=null;const point=pendingPreview;pendingPreview=null;if(!point||document.body.classList.contains('ui-hidden'))return;const p=world.pointAt(point.clientX,point.clientY);world.brushFoliage?.(sculptTools.includes(selected)?null:world.foliageAt?.(point.clientX,point.clientY)||p);if(['observe','inspect','erase'].includes(selected)){world.showBrush(null);return;}previewAt(p);};
+  const update=()=>{previewFrame=null;const point=pendingPreview;pendingPreview=null;if(!point||suggestion||document.body.classList.contains('ui-hidden'))return;const p=world.pointAt(point.clientX,point.clientY);world.brushFoliage?.(sculptTools.includes(selected)?null:world.foliageAt?.(point.clientX,point.clientY)||p);if(['observe','inspect','erase'].includes(selected)){world.showBrush(null);return;}previewAt(p);};
   if(window.requestAnimationFrame)previewFrame=window.requestAnimationFrame(update);else update();
 }
 function applyBrush(p){if(!p||!editingAllowed())return;const now=performance.now(),elapsed=C.clamp((now-lastBrush)/1000,.01,.16),from=strokePainted||p,distance=Math.hypot(p.x-from.x,p.z-from.z),steps=Math.max(1,Math.ceil(distance/Math.max(.04,brush*.18))),strength=Number($('#brushStrength')?.value||50)/50,falloff=Number($('#brushFalloff')?.value||2);let touched=false;for(let k=1;k<=steps;k++)for(let j=0;j<(selected==='pond'?4:1);j++)touched=C.sculpt(state,from.x+(p.x-from.x)*k/steps,from.z+(p.z-from.z)*k/steps,selected,brush,1.2*elapsed*strength/steps,falloff)||touched;if(touched){strokeChanged=true;world.refreshTerrain();changed({defer:true});}strokePainted={x:p.x,z:p.z};world.showBrush(p,selected,brush);lastBrush=now;}
@@ -656,23 +694,39 @@ function applyVessel(){if(!requireEditing())return;
 }
 function openWorld(){$('input[name=careMode][value='+state.careMode+']').checked=true;const current=$('input[name=biome][value='+state.biome+']');current.checked=true;$$('.biome-card').forEach(e=>e.classList.toggle('selected',e.querySelector('input').checked));$('input[name=gameMode][value='+state.mode+']').checked=true;$('#seedInput').value=state.seed;$('#newVesselShape').value=state.vesselShape||'bowl';$('#newVesselSize').value=state.vesselSize||'standard';$('#newBaseStyle').value=state.baseStyle||'stone';openDialog('#worldDialog');}
 function initialInteraction(){hideSprout();$('#lastReward').hidden=true;clearSuggestion();if(!ambient&&workspace?.preferences().soundEnabled)$('#soundBtn').setAttribute('aria-label','Start preferred ambient sound');if(workspace?.preferences().kitCollapsed&&window.innerWidth>900)document.body.classList.add('desktop-kit-collapsed');if(window.innerWidth<=900){selected='observe';document.body.classList.add('tray-collapsed');$('#kitToggle').setAttribute('aria-expanded','false');$('#kitToggle').setAttribute('aria-label','Expand building tray');}else{selected='observe';const collapsed=document.body.classList.contains('desktop-kit-collapsed');$('#kitToggle').setAttribute('aria-expanded',String(!collapsed));$('#kitToggle').setAttribute('aria-label',collapsed?'Show building tools':'Hide building tools');$('#kitToggle').title=collapsed?'Show building tools':'Hide building tools';}}
-function changeWorld(next,message,preserve=true){if(!requireEditing())return false;workspace?.applyPreferences(next);if(preserve&&state){if(state.gardenId&&workspace?.gardens().some(r=>r.id===state.gardenId)&&!workspace.saveGarden(state,state.gardenName,state.gardenId).ok){toast('Export this garden before switching; its slot could not be saved.');return false;}if(!saveStore.createSnapshot(state).ok){toast('Export your current world or retry saving before replacing it.');return false;}}if(!save(false,false,next))return false;if(preserve&&state)snapshot('switch garden','world');state=next;sealHistory();syncCare();world.rebuild(state);brush=state.brush;category='plants';initialInteraction();closeInspector();movingId=null;lastWeather=C.weatherAt(state).kind;renderKit();refreshUI();world.resize();world.resetCamera();toast(message);return true;}
+function changeWorld(next,message,preserve=true){if(!requireEditing())return false;$('#returnNote').hidden=true;workspace?.applyPreferences(next);if(preserve&&state){if(state.gardenId&&workspace?.gardens().some(r=>r.id===state.gardenId)&&!workspace.saveGarden(state,state.gardenName,state.gardenId).ok){toast('Export this garden before switching; its slot could not be saved.');return false;}if(!saveStore.createSnapshot(state).ok){toast('Export your current world or retry saving before replacing it.');return false;}}if(!save(false,false,next))return false;if(preserve&&state)snapshot('switch garden','world');state=next;sealHistory();syncCare();world.rebuild(state);brush=state.brush;category='plants';initialInteraction();closeInspector();movingId=null;lastWeather=C.weatherAt(state).kind;renderKit();refreshUI();world.resize();world.resetCamera();toast(message);return true;}
 function exportWorld(){if(!state){const raw=saveStore.raw();if(raw!==null){const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='verdant-world-recovery.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}return;}const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='verdant-'+state.biome+'-'+state.seed.replace(/[^a-zA-Z0-9_-]/g,'_')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Your landscape and journey are ready to take with you.');}
-function refreshBackupSummary(){const point=saveStore.snapshots().find(p=>p.id===$('#backupChoice').value);$('#backupSummary').textContent=point?C.BIOMES[point.summary.biome].name+' · Day '+point.summary.day+' · '+point.summary.elements+' elements · Seed '+point.summary.seed:'Save a restore point or import an exported world.';$('#restoreSelected').disabled=!point;}
+function refreshBackupSummary(){const point=saveStore.snapshots().find(p=>p.id===$('#backupChoice').value);$('#backupSummary').textContent=point?C.BIOMES[point.summary.biome].name+' · Day '+point.summary.day+' · '+point.summary.elements+' elements · Seed '+point.summary.seed:'Save a restore point or import an exported world.';$('#restoreSelected').disabled=!point;
+ const plan=$('#backupPlan'),s=point&&saveStore.preview(point.id);
+ plan.hidden=!s||!window.VerdantMemories;
+ if(!plan.hidden)window.VerdantMemories.drawPlan(plan,s);
+}
 function refreshBackups(){const rows=saveStore.snapshots();$('#backupChoice').innerHTML=rows.length?rows.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.label||'Restore point')+(p.at?' · '+esc(new Date(p.at).toLocaleString()):'')+'</option>').join(''):'<option value="">No restore points yet</option>';refreshBackupSummary();}
 function openBackups(){refreshBackups();$('#backupMessage').textContent='';openDialog('#backupsDialog');}
 function restoreSelected(){const result=saveStore.restoreSnapshot($('#backupChoice').value);if(!result.ok){$('#backupMessage').textContent='This point could not be restored safely. Export your current world, then retry or load the latest saved copy.';return;}clearTimeout(saveTimer);snapshot('restore garden','world');changeWorld(result.state,'Your selected world is restored. The previous world is kept as a recovery copy.',false);$('#backupsDialog').close();}
+function wakeQuiet(){
+  const controls=$('#quietControls');
+  if(controls.hidden)return;
+  controls.classList.remove('resting');
+  clearTimeout(quietTimer);
+  quietTimer=setTimeout(()=>{
+    if(!controls.hidden&&!controls.matches(':focus-visible')&&!controls.querySelector(':focus-visible'))controls.classList.add('resting');
+  },4200);
+}
 function toggleUI(){
   cancelCanvasGesture();
   const hidden=document.body.classList.toggle('ui-hidden');
   $('#showUIBtn').hidden=$('#quietControls').hidden=!hidden;
+  $('#quietControls').classList.remove('resting');
+  clearTimeout(quietTimer);
   world.slowOrbit=false;
   $('#quietOrbit').hidden=world.reducedMotion()||!!world.closeup;
   $('#quietOrbit').setAttribute('aria-pressed','false');
   refreshQuietSound();
   if(hidden){
+    $('#returnNote').hidden=true;
     $('#toast').classList.remove('visible');
-    $('#showUIBtn').focus();
+    $('#showUIBtn').focus();wakeQuiet();
   }
   syncPhoneControls();world.resize();
 }
@@ -697,9 +751,10 @@ function playNotes(chord){
 }
 function updateSound(){
   if(!ambient)return;
-  const {context,water}=ambient;
+  const {context,water,breeze}=ambient;
   const amount=state.paused?0:Math.max(C.weatherAt(state).rain,world.raining>0?.7:0);
   water.gain.setTargetAtTime(amount*.36,context.currentTime,.65);
+  breeze?.gain.setTargetAtTime(state.paused?0:.055+C.weatherAt(state).wind*.22,context.currentTime,1.2);
 }
 function toggleSound(){
  if(ambient){ambient.context.suspend();ambient=null;workspace?.savePreferences(state,{soundEnabled:false});$('#soundBtn').innerHTML=icon('volumeOff');$('#soundBtn').setAttribute('aria-label','Enable ambient sound');return;}
@@ -712,11 +767,23 @@ function toggleSound(){
     }
     filter.type='lowpass';filter.frequency.value=2400;filter.Q.value=.4;water.gain.value=0;
     rain.loop=true;rain.connect(filter);filter.connect(water);water.connect(master);rain.start();
-    const notes=[146.83,220,293.66,369.99];for(let i=0;i<notes.length;i++){const osc=context.createOscillator(),gain=context.createGain(),lfo=context.createOscillator(),depth=context.createGain();osc.type='sine';osc.frequency.value=notes[i];gain.gain.value=.055;lfo.frequency.value=.026+i*.009;depth.gain.value=.032;lfo.connect(depth);depth.connect(gain.gain);osc.connect(gain);gain.connect(master);osc.start();lfo.start();}ambient={context,master,water};window.verdantAudio=ambient;}updateSound();workspace?.savePreferences(state,{soundEnabled:true});$('#soundBtn').innerHTML=icon('volume');$('#soundBtn').setAttribute('aria-label','Mute ambient sound');toast('A quiet little soundtrack.');}catch(e){toast('Ambient audio is unavailable in this browser.');}
+    const air=context.createBiquadFilter(),breeze=context.createGain();
+    air.type='lowpass';air.frequency.value=540;air.Q.value=.35;breeze.gain.value=0;
+    rain.connect(air);air.connect(breeze);breeze.connect(master);
+    const notes=[146.83,220,293.66,369.99];for(let i=0;i<notes.length;i++){const osc=context.createOscillator(),gain=context.createGain(),lfo=context.createOscillator(),depth=context.createGain();osc.type='sine';osc.frequency.value=notes[i];gain.gain.value=.055;lfo.frequency.value=.026+i*.009;depth.gain.value=.032;lfo.connect(depth);depth.connect(gain.gain);osc.connect(gain);gain.connect(master);osc.start();lfo.start();}ambient={context,master,water,breeze};window.verdantAudio=ambient;}updateSound();workspace?.savePreferences(state,{soundEnabled:true});$('#soundBtn').innerHTML=icon('volume');$('#soundBtn').setAttribute('aria-label','Mute ambient sound');toast('A quiet little soundtrack.');}catch(e){toast('Ambient audio is unavailable in this browser.');}
 }
-function syncCare(){const now=Date.now();if(state.careUpdatedAt>0&&now>state.careUpdatedAt){const events=C.advanceCare(state,(now-state.careUpdatedAt)/3600000);if(world)handleEvents(events);}state.careUpdatedAt=now;}
-function changeCareMode(mode){if(!requireEditing())return;syncCare();snapshot();if(!C.setCareMode(state,mode))return;state.careUpdatedAt=Date.now();refreshUI();const saved=save();if($('#guideDialog').open)renderGuide();if(saved)toast(mode==='pet'?'Garden care begins with full needs. Fertilize, water, and tend about twice a day.':'Self-sustaining: your world stays alive without upkeep.');}
-function refreshCare(){const pet=state.careState,isPet=state.careMode==='pet',status=C.careStatus(state);syncControlValue('#careModeSelect',state.careMode);$('#careModeNote').textContent=isPet?'Keep nutrients, water, and soil care topped up. Neglect can end its life.':'Your world stays alive without upkeep, even while you are away.';$('#petNeeds').hidden=!isPet;$('#petStatus').textContent=status;$('#petAge').textContent=Math.floor(pet.ageHours/24)+' days together';for(const [key,label]of[['food','food'],['water','water'],['clean','clean']]){$('#'+label+'Value').textContent=Math.round(pet[key]*100)+'%';$('#'+label+'Bar').style.width=pet[key]*100+'%';$('#'+label+'Bar').classList.toggle('low',pet[key]<.25);}$('#petVitality').textContent=Math.round(pet.vitality*100)+'%';$('#petVitalityBar').style.width=pet.vitality*100+'%';$('#reviveBtn').hidden=pet.alive;['feedBtn','waterPetBtn','tidyBtn'].forEach(id=>$('#'+id).disabled=!pet.alive);$('#careStatusBtn').textContent=isPet?'Garden care · '+status:'Self-sustaining';$('#careStatusBtn').classList.toggle('urgent',isPet&&(!pet.alive||Math.min(pet.food,pet.water,pet.clean)<.25));document.body.classList.toggle('pet-lost',isPet&&!pet.alive);}
+// Care needs count real play time. Closing the garden, switching gardens
+// and watching the demo never consume a saved plant's food or water.
+function syncCare(active=false){
+  const now=Date.now();
+  if(active&&state.careUpdatedAt>0&&now>state.careUpdatedAt){
+    const events=C.advanceCare(state,Math.min(now-state.careUpdatedAt,5000)/3600000);
+    if(world)handleEvents(events);
+  }
+  state.careUpdatedAt=now;
+}
+function changeCareMode(mode){if(!requireEditing())return;syncCare();snapshot();if(!C.setCareMode(state,mode))return;state.careUpdatedAt=Date.now();refreshUI();const saved=save();if($('#guideDialog').open)renderGuide();if(saved)toast(mode==='pet'?'Garden care begins with full needs. Fertilize, water and tend as you play.':'Self-sustaining: your world stays alive without upkeep.');}
+function refreshCare(){const pet=state.careState,isPet=state.careMode==='pet',status=C.careStatus(state);syncControlValue('#careModeSelect',state.careMode);$('#careModeNote').textContent=isPet?'Tend nutrients, water and soil as you play. Needs rest while you’re away.':'Your world stays alive without upkeep, even while you are away.';$('#petNeeds').hidden=!isPet;$('#petStatus').textContent=status;$('#petAge').textContent=Math.floor(pet.ageHours/24)+' days together';for(const [key,label]of[['food','food'],['water','water'],['clean','clean']]){$('#'+label+'Value').textContent=Math.round(pet[key]*100)+'%';$('#'+label+'Bar').style.width=pet[key]*100+'%';$('#'+label+'Bar').classList.toggle('low',pet[key]<.25);}$('#petVitality').textContent=Math.round(pet.vitality*100)+'%';$('#petVitalityBar').style.width=pet.vitality*100+'%';$('#reviveBtn').hidden=pet.alive;['feedBtn','waterPetBtn','tidyBtn'].forEach(id=>$('#'+id).disabled=!pet.alive);$('#careStatusBtn').textContent=isPet?'Garden care · '+status:'Self-sustaining';$('#careStatusBtn').classList.toggle('urgent',isPet&&(!pet.alive||Math.min(pet.food,pet.water,pet.clean)<.25));document.body.classList.toggle('pet-lost',isPet&&!pet.alive);}
 function cancelCanvasGesture(){hideSprout();clearSuggestion();finishStroke();pointer=null;lastHover=null;pendingPreview=null;world?.brushFoliage?.(null);world?.showBrush(null);}
 function openDialog(selector){closeCare();closeInspector();cancelCanvasGesture();$(selector).showModal();}
 let careOpener;
@@ -726,8 +793,34 @@ function toggleCare(opener){careOpener = opener?.id === 'phoneCare' ? opener : $
 function toggleTray(){closeCare();closeInspector();cancelCanvasGesture();const desktop=window.innerWidth>900,collapsed=document.body.classList.toggle(desktop?'desktop-kit-collapsed':'tray-collapsed');$('#kitToggle').setAttribute('aria-expanded',String(!collapsed));$('#kitToggle').setAttribute('aria-label',collapsed?'Show building tools':'Hide building tools');$('#kitToggle').title=collapsed?'Show building tools':'Hide building tools';if(desktop)workspace?.savePreferences(state,{kitCollapsed:collapsed});syncPhoneControls();world.resize();}
 function cycleLighting(){const next=['day','cycle','night'][(['day','cycle','night'].indexOf(state.lighting)+1)%3];changeDisplay('lighting',next);}
 function changeDisplay(key,value){if(!requireEditing())return;snapshot('change '+key);state[key]=value;workspace?.savePreferences(state);if(key==='graphics'){world.setGraphics(value);if(inspectId!==null)world.focusEntity(inspectId);}if(key==='glassVisible')world.setGlassVisible(value);if(key==='maturePreview'){if(lastHover)previewAt(lastHover);else if(world.matureGhost)world.matureGhost.isVisible=false;}world.updateClimate(true);refreshUI();const saved=save();if($('#guideDialog').open)renderGuide();if(saved)toast(key==='motion'?'Animation preference saved. Growth, weather, and care time continue.':key==='maturePreview'?(value?'Faint outlines show mature plant size.':'Seedling preview selected.'):key==='glassVisible'?(value?'Glass restored.':'Glass-free view. Your plants and world stay in place.'):key==='lighting'?(value==='cycle'?'Natural day and night. The clock keeps running.':value==='day'?'Daylight locked. Time, weather, and growth continue.':'Moonlight locked. Time and growth continue.'):key==='growthRate'?'Plant growth: '+value+'×. Simulation time stays independent.':value==='cinematic'?'Cinematic graphics enabled. Switch to Auto for a lighter mobile view.':'Graphics set to '+value+'.');}
-function displaySettings(){return '<div class="world-setting"><div><strong>Your terrarium</strong><p>Change the shape, growing area, and base while keeping this garden.</p></div><button data-open-vessel>Shape, size &amp; base</button></div><div class="world-setting"><div><strong>Care mode</strong><p>Self-sustaining needs no upkeep. Garden care needs food, water, and tidying, including while away.</p></div><select data-setting="careMode" aria-label="Field Guide care mode"><option value="self" '+(state.careMode==='self'?'selected':'')+'>Self-sustaining</option><option value="pet" '+(state.careMode==='pet'?'selected':'')+'>Garden care</option></select></div><div class="world-setting"><div><strong>Care for your world</strong><p>Check its needs, feed, water, or tidy up.</p></div><button data-world-action="care">Open Care</button></div><div class="world-setting"><div><strong>Ambient sound</strong><p>A quiet procedural soundtrack.</p></div><button data-world-action="sound">Toggle sound</button></div><div class="pwa-card"><strong>A little world in your pocket</strong><p data-pwa-status>Offline play after one complete online visit.</p><button data-install-app>Install / add to home screen</button><p data-update-status role="status"></p><button data-check-updates>Check for updates</button><button data-show-update hidden>Update app</button></div><div class="world-setting"><div><strong>Backups & restore</strong><p>Export your world or return to a dated restore point.</p></div><button data-open-backups>Open backups</button></div>'+ '<div class="world-setting"><div><strong>Plant growth</strong><p>Fast growth without speeding up weather or the clock.</p></div><select data-setting="growthRate" aria-label="Field Guide growth speed">'+[1,6,12,24].map(v=>'<option value="'+v+'" '+(state.growthRate===v?'selected':'')+'>'+({1:'Natural',6:'Quick',12:'Rapid',24:'Burst'}[v])+' · '+v+'×</option>').join('')+'</select></div><div class="world-setting"><div><strong>Lighting</strong><p>Lock day or night while simulation time continues.</p></div><select data-setting="lighting" aria-label="Field Guide lighting mode">'+[['day','Daylight locked'],['cycle','Natural cycle'],['night','Moonlight locked']].map(([v,t])=>'<option value="'+v+'" '+(state.lighting===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div><div class="world-setting"><div><strong>Glass</strong><p>Hide the vessel, rim, and reflections for an unobstructed view.</p></div><select data-setting="glassVisible" aria-label="Field Guide glass visibility"><option value="true" '+(state.glassVisible!==false?'selected':'')+'>Show glass</option><option value="false" '+(state.glassVisible===false?'selected':'')+'>Glass-free view</option></select></div><div class="world-setting"><div><strong>Motion</strong><p>Calm view stops foliage sway, rain particles, and water animation. Growth and care continue.</p></div><select data-setting="motion" aria-label="Field Guide motion preference">'+[['auto','Use device preference'],['full','Full animation'],['reduced','Calm view']].map(([v,t])=>'<option value="'+v+'" '+((state.motion||'auto')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div><div class="world-setting"><div><strong>Mature plant preview</strong><p>A faint outline shows the space a full-grown plant needs.</p></div><select data-setting="maturePreview" aria-label="Field Guide mature plant preview"><option value="true" '+(state.maturePreview!==false?'selected':'')+'>Show mature size</option><option value="false" '+(state.maturePreview===false?'selected':'')+'>Seedling only</option></select></div><div class="world-setting"><div><strong>Graphics</strong><p>Auto balances detail and mobile performance. Cinematic adds ambient occlusion where supported.</p></div><select data-setting="graphics" aria-label="Field Guide graphics quality">'+[['auto','Auto'],['cinematic','Cinematic'],['performance','Performance']].map(([v,t])=>'<option value="'+v+'" '+(state.graphics===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';}
+function displaySettings(){return '<div class="world-setting"><div><strong>Your terrarium</strong><p>Change the shape, growing area, and base while keeping this garden.</p></div><button data-open-vessel>Shape, size &amp; base</button></div><div class="world-setting"><div><strong>Care mode</strong><p>Self-sustaining needs no upkeep. Tend food, water and soil while playing. Needs rest when you leave.</p></div><select data-setting="careMode" aria-label="Field Guide care mode"><option value="self" '+(state.careMode==='self'?'selected':'')+'>Self-sustaining</option><option value="pet" '+(state.careMode==='pet'?'selected':'')+'>Garden care</option></select></div><div class="world-setting"><div><strong>Care for your world</strong><p>Check its needs, feed, water, or tidy up.</p></div><button data-world-action="care">Open Care</button></div><div class="world-setting"><div><strong>Ambient sound</strong><p>A quiet procedural soundtrack.</p></div><button data-world-action="sound">Toggle sound</button></div><div class="pwa-card"><strong>A little world in your pocket</strong><p data-pwa-status>Offline play after one complete online visit.</p><button data-install-app>Install / add to home screen</button><p data-update-status role="status"></p><button data-check-updates>Check for updates</button><button data-show-update hidden>Update app</button></div><div class="world-setting"><div><strong>Backups & restore</strong><p>Export your world or return to a dated restore point.</p></div><button data-open-backups>Open backups</button></div>'+ '<div class="world-setting"><div><strong>Plant growth</strong><p>Fast growth without speeding up weather or the clock.</p></div><select data-setting="growthRate" aria-label="Field Guide growth speed">'+[1,6,12,24].map(v=>'<option value="'+v+'" '+(state.growthRate===v?'selected':'')+'>'+({1:'Natural',6:'Quick',12:'Rapid',24:'Burst'}[v])+' · '+v+'×</option>').join('')+'</select></div><div class="world-setting"><div><strong>Lighting</strong><p>Lock day or night while simulation time continues.</p></div><select data-setting="lighting" aria-label="Field Guide lighting mode">'+[['day','Daylight locked'],['cycle','Natural cycle'],['night','Moonlight locked']].map(([v,t])=>'<option value="'+v+'" '+(state.lighting===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div><div class="world-setting"><div><strong>Glass</strong><p>Hide the vessel, rim, and reflections for an unobstructed view.</p></div><select data-setting="glassVisible" aria-label="Field Guide glass visibility"><option value="true" '+(state.glassVisible!==false?'selected':'')+'>Show glass</option><option value="false" '+(state.glassVisible===false?'selected':'')+'>Glass-free view</option></select></div><div class="world-setting"><div><strong>Motion</strong><p>Calm view stops foliage sway, rain particles, and water animation. Growth and care continue.</p></div><select data-setting="motion" aria-label="Field Guide motion preference">'+[['auto','Use device preference'],['full','Full animation'],['reduced','Calm view']].map(([v,t])=>'<option value="'+v+'" '+((state.motion||'auto')===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div><div class="world-setting"><div><strong>Mature plant preview</strong><p>A faint outline shows the space a full-grown plant needs.</p></div><select data-setting="maturePreview" aria-label="Field Guide mature plant preview"><option value="true" '+(state.maturePreview!==false?'selected':'')+'>Show mature size</option><option value="false" '+(state.maturePreview===false?'selected':'')+'>Seedling only</option></select></div><div class="world-setting"><div><strong>Graphics</strong><p>Auto balances detail and mobile performance. Cinematic adds ambient occlusion where supported.</p></div><select data-setting="graphics" aria-label="Field Guide graphics quality">'+[['auto','Auto'],['cinematic','Cinematic'],['performance','Performance']].map(([v,t])=>'<option value="'+v+'" '+(state.graphics===v?'selected':'')+'>'+t+'</option>').join('')+'</select></div>';}
 
+function bindMemories(){
+  if(!window.VerdantMemories)return;
+  memories=window.VerdantMemories.create({
+    world,canvas,current:()=>state,raw:()=>saveStore.raw(),commit:()=>save(),toast,
+    ready:()=>editingAllowed()&&!demo&&!stroke&&!suggestion&&!saveProblemShown&&world.state===state,
+    open:selector=>{
+      $('#visitorsEnabled').checked=state.visitors!==false;
+      openDialog(selector);
+    },
+    restore:data=>{
+      if(!requireEditing()||!save())return false;
+      const result=saveStore.restoreFromRaw(data);
+      if(!result.ok)return false;
+      clearTimeout(saveTimer);
+      snapshot('restore memory','world');
+      return changeWorld(result.state,'Your memory is restored.',false);
+    }
+  });
+  $('#visitorsEnabled').addEventListener('change',event=>{
+    if(!requireEditing()){event.target.checked=state.visitors!==false;return;}
+    state.visitors=event.target.checked;
+    $('#visitorNote').textContent=state.visitors?'Insects visit suitable plants in fair weather.':'Visiting insects are off.';
+    world.renderDirty=true;changed();
+  });
+  $('#plantMemories').addEventListener('click',()=>{$('#plantsDialog').close();$('#openMemories').click();});
+}
 function refreshEditing(){if(!$('#editingBanner'))return;$('#editingBanner').hidden=editingAllowed()||(!!$('#loading')&&workspace?.editable!==false&&!window.VerdantPWA?.blockReason);$('#editingMessage').textContent=window.VerdantPWA?.blockReason||'Another Verdant tab has editing ownership. You can inspect or export here. Close it before choosing Use this tab.';}
 const transformFields = [
   ['x', '#transformX'], ['z', '#transformZ'],
@@ -869,6 +962,7 @@ function bind(){
   $('.journal').addEventListener('click',e=>{if(window.innerWidth<=900&&!e.target.closest('button'))openGuide('journey');});
   $$('.tabs button').forEach(b=>b.addEventListener('click',()=>{category=b.dataset.category;select(items()[0],null,true);}));$('.tabs').addEventListener('keydown',event=>{const buttons=[...$$('.tabs button')],at=buttons.indexOf(event.target);if(at<0||event.ctrlKey||event.metaKey||event.altKey||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();event.stopPropagation();const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:(at+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;buttons[next].click();buttons[next].focus();});$('#elementGrid').addEventListener('click',e=>{const b=e.target.closest('[data-element]');if(b){select(b.dataset.element);if(window.innerWidth<=900)$('#phoneBuild').focus?.({preventScroll:true});}});
   $('#mistBtn').addEventListener('click',()=>doCare('mist'));$('#ventBtn').addEventListener('click',()=>doCare('vent'));$('#weatherBtn').addEventListener('click',cycleWeather);$('#modeToggle').addEventListener('click',toggleMode);$('#saveBtn').addEventListener('click',()=>save(true));$('#retrySave').addEventListener('click',()=>save(true));$('#loadSavedCopy').addEventListener('click',()=>openDialog('#reloadSavedDialog'));$('#reloadSavedConfirm').addEventListener('click',()=>location.reload());$('#manageBackups').addEventListener('click',openBackups);$('#createRestorePoint').addEventListener('click',()=>{const result=saveStore.createSnapshot(state);refreshBackups();$('#backupMessage').textContent=result.ok?'A dated restore point is saved.':'Could not create a restore point. Export a file to keep this world.';});$('#backupChoice').addEventListener('change',refreshBackupSummary);$('#restoreSelected').addEventListener('click',restoreSelected);$('#importBackup').addEventListener('click',()=>$('#importInput').click());$('#undoBtn').addEventListener('click',()=>doHistory(true));$('#redoBtn').addEventListener('click',()=>doHistory(false));$('#orbitBtn').addEventListener('click',()=>select('observe'));$('#inspectBtn').addEventListener('click',()=>select('inspect'));$('#resetViewBtn').addEventListener('click',()=>world.resetCamera());$('#photoBtn').addEventListener('click',toggleUI);$('#showUIBtn').addEventListener('click',toggleUI);$('#soundBtn').addEventListener('click',toggleSound);
+  for(const event of ['pointermove','pointerdown','keydown','focusin'])document.addEventListener(event,wakeQuiet,{passive:true});
   $('#quietOrbit').addEventListener('click',()=>{
     world.slowOrbit=!world.slowOrbit;
     $('#quietOrbit').setAttribute('aria-pressed',String(world.slowOrbit));
@@ -911,7 +1005,7 @@ function bind(){
       previewAt(point);
     }
   }, {capture:true});
-  canvas.addEventListener('pointermove',e=>{if(document.body.classList.contains('ui-hidden'))return;if(pointer&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>7)pointer.moved=true;if(pointer?.brushStart&&pointer.moved&&pointer.id===e.pointerId){startBrush(pointer.brushStart,pointer.id);pointer.brushStart=null;}if(stroke){const p=world.pointAt(e.clientX,e.clientY);strokePoint=p;if(performance.now()-lastBrush>55)applyBrush(p);}else if(e.pointerType==='touch'&&pointer?.moved){world.brushFoliage?.(null);lastHover=null;pendingPreview=null;world.showBrush(null);}else if(e.pointerType!=='touch')queuePreview(e.clientX,e.clientY);});
+  canvas.addEventListener('pointermove',e=>{if(document.body.classList.contains('ui-hidden'))return;if(pointer&&Math.hypot(e.clientX-pointer.x,e.clientY-pointer.y)>7)pointer.moved=true;if(pointer?.brushStart&&pointer.moved&&pointer.id===e.pointerId){startBrush(pointer.brushStart,pointer.id);pointer.brushStart=null;}if(stroke){const p=world.pointAt(e.clientX,e.clientY);strokePoint=p;if(performance.now()-lastBrush>55)applyBrush(p);}else if(e.pointerType==='touch'&&pointer?.moved&&!suggestion){world.brushFoliage?.(null);lastHover=null;pendingPreview=null;world.showBrush(null);}else if(e.pointerType!=='touch')queuePreview(e.clientX,e.clientY);});
   canvas.addEventListener('pointerup', event => {
     if ($('dialog[open]')) {cancelCanvasGesture(); return;}
     if (!pointer || event.pointerId !== pointer.id) return;
@@ -925,9 +1019,9 @@ function bind(){
       else addAt(hit ? hit.point : world.pointAt(event.clientX,event.clientY),id);
     }
     pointer=null;
-    if (event.pointerType === 'touch') {world.brushFoliage?.(null);lastHover=pendingPreview=null;world.showBrush(null);}
+    if (event.pointerType === 'touch'&&!suggestion) {world.brushFoliage?.(null);lastHover=pendingPreview=null;world.showBrush(null);}
   });
-  canvas.addEventListener('pointercancel',()=>{world.brushFoliage?.(null);finishStroke();pointer=null;});canvas.addEventListener('lostpointercapture',()=>{finishStroke();pointer=null;});canvas.addEventListener('pointerleave',()=>{world.brushFoliage?.(null);if(!stroke){lastHover=null;pendingPreview=null;world.showBrush(null);}});
+  canvas.addEventListener('pointercancel',()=>{world.brushFoliage?.(null);finishStroke();pointer=null;});canvas.addEventListener('lostpointercapture',()=>{finishStroke();pointer=null;});canvas.addEventListener('pointerleave',()=>{world.brushFoliage?.(null);if(!stroke&&!suggestion){lastHover=null;pendingPreview=null;world.showBrush(null);}});
   document.addEventListener('focusin',e=>{if(window.innerWidth<=900&&document.body.classList.contains('care-open')&&!$('#carePanel').contains(e.target)&&e.target!==$('#careToggle')&&e.target!==$('#phoneCare')&&e.target!==$('#phoneBuild'))closeCare();});
   document.addEventListener('keydown',e=>{
     if($('dialog[open]'))return;const key=e.key.toLowerCase();
@@ -951,7 +1045,11 @@ function bind(){
   document.addEventListener('freeze',flushGarden);
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden){flushGarden();if(ambient)ambient.context.suspend();}
-    else{syncCare();refreshUI();if(ambient)ambient.context.resume();}
+    else{
+      const visit=editingAllowed()&&!demo?C.returnVisit(state,Date.now()):null;
+      if(visit){handleEvents(visit.events);save();memories?.welcome(visit);}
+      syncCare();refreshUI();if(ambient)ambient.context.resume();
+    }
   });
 }
 function startupError(engineMissing=false){
@@ -960,9 +1058,9 @@ function startupError(engineMissing=false){
   loading.innerHTML='<div class="loading-leaf">❧</div><h1>Verdant<span>.</span></h1><p>'+(engineMissing?'The rendering engine could not load. Check your connection, then retry.':'This browser could not start 3D rendering. Open Verdant in a browser with WebGL enabled.')+' Your saved world has not been replaced.</p><div class="startup-actions"><button id="startupRetry">Try again</button>'+exportButton+'<button data-check-updates>Check for updates</button><button data-get-app>Install or download</button></div><p class="startup-update" data-update-status role="status">Updates are checked automatically.</p>';
 }
 function start(){
-  try{const loaded=worldLoad=saveStore.load();if(loaded.status==='recovery'){showSaveRecovery(loaded);return;}const restored=loaded.status==='loaded';state=restored?loaded.state:C.generate();syncCare();initialInteraction();brush=state.brush||.85;workspace?.applyPreferences(state);world=new TerrariumWorld(canvas,state);lastWeather=C.weatherAt(state).kind;bind();bindWorkspace();renderKit();refreshUI();world.resize();
-    let last=performance.now(),updates=0;setInterval(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.5);last=now;if(document.hidden||demo)return;syncCare();const simStart=performance.now(),events=editingAllowed()&&!world.contextLost?C.advance(state,dt):[];world.recordSimulation?.(performance.now()-simStart);if(events.length){handleEvents(events);changed();}if(stroke&&strokePoint&&now-lastBrush>85)applyBrush(strokePoint);if(++updates%5===0){refreshUI();const weather=C.weatherAt(state);if(weather.kind!==lastWeather){lastWeather=weather.kind;note(weather.name+' across the '+weather.season.toLowerCase()+' landscape');}}if(editingAllowed()&&now-lastSaveAttempt>10000)save();},100);
-    world.scene.executeWhenReady(()=>{$('.app-shell').removeAttribute('inert');$('.app-shell').setAttribute('aria-busy','false');canvas.removeAttribute('inert');if(editingAllowed())save();const loading=$('#loading');loading.style.opacity='0';setTimeout(()=>{loading.remove();refreshEditing();},650);if(state.careMode==='pet')toast('Garden care · '+C.careStatus(state)+'. Open Care to tend your garden.');});
+  try{const loaded=worldLoad=saveStore.load();if(loaded.status==='recovery'){showSaveRecovery(loaded);return;}const restored=loaded.status==='loaded';state=restored?loaded.state:C.generate();arrival=restored&&workspace?.editable!==false?C.returnVisit(state,Date.now()):null;syncCare();initialInteraction();brush=state.brush||.85;workspace?.applyPreferences(state);world=new TerrariumWorld(canvas,state);lastWeather=C.weatherAt(state).kind;bind();bindWorkspace();bindMemories();renderKit();refreshUI();world.resize();
+    let last=performance.now(),updates=0;setInterval(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.5);last=now;if(document.hidden||demo)return;syncCare(true);const simStart=performance.now(),events=editingAllowed()&&!world.contextLost?C.advance(state,dt):[];world.recordSimulation?.(performance.now()-simStart);if(events.length){handleEvents(events);changed();}if(stroke&&strokePoint&&now-lastBrush>85)applyBrush(strokePoint);if(++updates%5===0){refreshUI();const weather=C.weatherAt(state);if(weather.kind!==lastWeather){lastWeather=weather.kind;note(weather.name+' across the '+weather.season.toLowerCase()+' landscape');}}if(editingAllowed()&&now-lastSaveAttempt>10000)save();},100);
+    world.scene.executeWhenReady(()=>{$('.app-shell').removeAttribute('inert');$('.app-shell').setAttribute('aria-busy','false');canvas.removeAttribute('inert');if(editingAllowed())save();memories?.welcome(arrival);arrival=null;const loading=$('#loading');loading.style.opacity='0';setTimeout(()=>{loading.remove();refreshEditing();},650);if(state.careMode==='pet')toast('Garden care · '+C.careStatus(state)+'. Open Care to tend your garden.');});
   }catch(e){console.error('Verdant could not start:',e);startupError();}
 }
 if(!window.BABYLON){worldLoad=saveStore.load();if(worldLoad.status==='recovery')showSaveRecovery(worldLoad);else{state=worldLoad.state||undefined;startupError(true);}}else{const ownership=workspace?.acquire(navigator.locks);if(ownership?.then)ownership.then(start);else start();}

@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{parseHTML}=require('linkedom');
 const C=require('../core.js'),S=require('../saves.js'),W=require('../workspace.js');
 class Bus{constructor(){this.listeners=new Map();}addEventListener(k,f){const a=this.listeners.get(k)||[];a.push(f);this.listeners.set(k,a);}async emit(k){for(const f of this.listeners.get(k)||[])await f({type:k});}}
-async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false,width=390,existingData=null}={}){
+async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false,width=390,existingData=null,withMemories=false}={}){
  const {window,document}=parseHTML(fs.readFileSync(require.resolve('../index.html'),'utf8'));
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this.querySelector('option[selected]')?.getAttribute('value')??(Number(this.getAttribute('size'))>1||this.hasAttribute('multiple')?'':this.querySelector('option')?.getAttribute('value')??'');},set(v){for(const o of this.querySelectorAll('option'))o.toggleAttribute('selected',o.getAttribute('value')===String(v));}});
  for(const d of document.querySelectorAll('dialog')){Object.defineProperty(d,'open',{get(){return this.hasAttribute('open');}});d.showModal=()=>d.setAttribute('open','');d.close=()=>{d.removeAttribute('open');d.dispatchEvent(new window.Event('close',{bubbles:true}));};}
@@ -20,7 +20,13 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
  Object.assign(window,{TerrariumCore:C,VerdantSaves:S,VerdantWorkspace:W,BABYLON:engineMissing?undefined:{},innerWidth:width,innerHeight:844,isSecureContext:true,requestAnimationFrame:f=>{frames.push(f);return frames.length;},setInterval:(f,ms)=>{intervals.push({f,ms});},setTimeout:(f,ms)=>{timeouts.push({f,ms,active:true});return timeouts.length;},clearTimeout:id=>{if(timeouts[id-1])timeouts[id-1].active=false;}});
  const canvas=document.querySelector('#world');canvas.setPointerCapture=()=>{};
  const sandbox={window,document,localStorage:store,TerrariumWorld:World,navigator:{onLine:true,serviceWorker:sw},location,Event:window.Event,matchMedia:()=>({matches:false}),performance:{now:()=>now+=10},setTimeout:window.setTimeout,clearTimeout:window.clearTimeout,setInterval:window.setInterval,Date,Math,Blob,URL:{createObjectURL:b=>{downloads.push(b);return'blob:test';},revokeObjectURL(){}},console:rendererFailure||engineMissing?{...console,error(){}}:console};
- vm.createContext(sandbox);vm.runInContext(fs.readFileSync(require.resolve('../pwa.js'),'utf8'),sandbox);vm.runInContext(fs.readFileSync(require.resolve('../game.js'),'utf8'),sandbox);
+ vm.createContext(sandbox);
+ window.VerdantMemories=undefined;
+ if(withMemories){
+   sandbox.TerrariumCore=C;sandbox.clearInterval=clearInterval;
+   vm.runInContext(fs.readFileSync(require.resolve('../memories.js'),'utf8'),sandbox);
+ }
+ vm.runInContext(fs.readFileSync(require.resolve('../pwa.js'),'utf8'),sandbox);vm.runInContext(fs.readFileSync(require.resolve('../game.js'),'utf8'),sandbox);
  window.dispatchEvent(new window.Event('load'));await tick();
  const $=s=>document.querySelector(s),click=s=>$(s).click(),change=(s,value)=>{$(s).value=String(value);$(s).dispatchEvent(new window.Event('change',{bubbles:true}));},pointer=(x,z)=>{for(const type of['pointerdown','pointerup']){const e=new window.Event(type,{bubbles:true,cancelable:true});Object.assign(e,{isPrimary:true,button:0,pointerId:1,pointerType:'touch',clientX:x,clientY:z});canvas.dispatchEvent(e);}};
  const key=(value,extra={})=>{const e=new window.Event('keydown',{bubbles:true,cancelable:true});Object.assign(e,{key:value,code:value===' '?'Space':'Key'+value.toUpperCase(),repeat:false,ctrlKey:false,metaKey:false,altKey:false,...extra});document.dispatchEvent(e);};
@@ -28,6 +34,28 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
 }
 async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
 (async()=>{
+ // The album is optional. A device without IndexedDB must still welcome
+ // returning players, commit edits and preserve the pre-visit backup.
+ {
+   const s=C.generate('home','woodland','sandbox','pet');
+   s.careUpdatedAt=Date.now()-8*86400000;
+   s.entities.find(e=>e.type==='flower').growth=.44;
+   const original=JSON.stringify(s);
+   const d=await app({withMemories:true,existingData:new Map([[S.KEY,original]])});
+   assert.equal(d.data.get(S.BACKUP),original);
+   assert(!d.$('#returnNote').hidden);
+   assert.match(d.$('#returnText').textContent,/grew|opened|plants|harvest/i);
+   assert(d.world.state.careState.alive);
+   assert.equal(d.world.state.careState.food,s.careState.food);
+   d.click('#seeReturn');await tick();
+   assert(d.$('#memoriesDialog').open);
+   assert.match(d.$('#memoryStatus').textContent,/Cannot open/);
+   d.$('#visitorsEnabled').checked=false;
+   d.$('#visitorsEnabled').dispatchEvent(new d.window.Event('change'));
+   assert.equal(JSON.parse(d.data.get(S.KEY)).visitors,false);
+   d.$('#memoriesDialog').close();
+   assert.equal(d.$('#saveStatus').dataset.state,'saved');
+ }
  // Practice uses real planting, moisture, growth and harvest with a separate world.
  for(const width of [320,1280]){
    const a=await app({noSavedWorld:true,width}),garden=a.world.state;
