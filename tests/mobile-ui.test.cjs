@@ -13,7 +13,7 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
  class World{
   constructor(canvas,state){if(rendererFailure)throw Error('WebGL not supported');world=this;this.camera={attachControl(){},detachControl(){}};this.scene={executeWhenReady:f=>f()};this.rebuild(state);}
   rebuild(state){this.state=state;this.visuals=new Map(state.entities.map(e=>[e.id,{root:{position:{x:e.x,y:.6,z:e.z}}}]));}
-  addEntity(e){this.visuals.set(e.id,{root:{position:{x:e.x,y:.6,z:e.z}}});}removeEntity(id){this.visuals.delete(id);}moveEntity(e){this.addEntity(e);}refreshPlant(){}refreshTerrain(){}updateClimate(){}showBrush(p){if(!p)this.ghostVisible=false;}showPreview(){this.ghostVisible=true;this.previewed=true;this.previewCalls=(this.previewCalls||0)+1;}resize(){}resetCamera(){}mist(){}setGraphics(){}focusEntity(){}lookCloser(id){this.closeup=id;}setGlassVisible(v){this.glass=v;}canPlacePlant(){return{ok:true};}canPlaceObject(){return{ok:true};}reducedMotion(){return this.state.motion==='reduced';}performanceReport(){return'60 fps';}pointAt(x,z){this.pickCalls=(this.pickCalls||0)+1;return{x,y:.6,z};}pickBranch(){return 3;}pickEntity(x,z){return this.state.entities.find(e=>Math.hypot(e.x-x,e.z-z)<.1)?.id??null;}
+  addEntity(e){this.visuals.set(e.id,{root:{position:{x:e.x,y:.6,z:e.z}}});}removeEntity(id){this.visuals.delete(id);}moveEntity(e){this.addEntity(e);}refreshPlant(){}refreshTerrain(){}updateClimate(){}showBrush(p){if(!p)this.ghostVisible=false;}showPreview(){this.ghostVisible=true;this.previewed=true;this.previewCalls=(this.previewCalls||0)+1;}resize(){}resetCamera(){}frameSeedling(e){this.bloom=e.id;}mist(){}setGraphics(){}focusEntity(){}lookCloser(id){this.closeup=id;}setGlassVisible(v){this.glass=v;}canPlacePlant(){return{ok:true};}canPlaceObject(){return{ok:true};}reducedMotion(){return this.state.motion==='reduced';}performanceReport(){return'60 fps';}pointAt(x,z){this.pickCalls=(this.pickCalls||0)+1;return{x,y:.6,z};}pickBranch(){return 3;}pickEntity(x,z){return this.state.entities.find(e=>Math.hypot(e.x-x,e.z-z)<.1)?.id??null;}
  }
  const waiting=Object.assign(new Bus(),{state:'installed',messages:[],postMessage(m){this.messages.push(m);}}),registration=Object.assign(new Bus(),{waiting:null,installing:null,checks:0,async update(){this.checks++;if(this.releaseReady)this.waiting=waiting;}}),sw=Object.assign(new Bus(),{controller:{},register:async()=>registration,ready:Promise.resolve({active:{}})}),location={reloads:0,reload(){this.reloads++;}};
  for(const element of document.querySelectorAll('button,select,input,canvas'))element.focus=()=>{document.activeElement=element;element.dispatchEvent(new window.Event('focusin',{bubbles:true}));};
@@ -28,6 +28,72 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
 }
 async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
 (async()=>{
+ // Practice uses real planting, moisture, growth and harvest with a separate world.
+ for(const width of [320,1280]){
+   const a=await app({noSavedWorld:true,width}),garden=a.world.state;
+   const before=JSON.stringify(garden),saved=a.data.get(S.KEY);
+   assert(!a.$('#playDemo').hidden);
+   a.click('#playDemo');
+   assert(a.$('#demoDialog').open);
+   assert.notEqual(a.world.state,garden);
+   assert.equal(a.$('#demoAction').textContent,'Find a spot');
+   a.click('#demoAction');
+   const firstSite=a.$('#demoStep').textContent;
+   a.click('#demoShuffle');
+   assert.notEqual(a.$('#demoStep').textContent,firstSite);
+   a.click('#demoBack');a.click('#demoAction');
+   a.click(width<900?'#demoPin':'#demoAction');
+   assert.equal(a.world.state.entities.at(-1).type,'flower');
+   assert.equal(a.world.bloom,a.world.state.entities.at(-1).id);
+   assert.equal(a.world.state.stats.planted,1);
+   a.click('#demoBack');
+   assert.equal(a.world.state.stats.planted,0);
+   a.click('#demoAction');a.click('#demoAction');
+   assert(C.isReady(a.world.state.entities.at(-1)));
+   a.click('#demoAction');
+   assert.match(a.$('#demoTitle').textContent,/5 seeds/);
+   assert.match(a.$('#demoText').textContent,/Try moss/);
+   assert.equal(a.world.state.stats.harvested,5);
+   a.click('#demoBack');a.click('#demoAction');
+   assert.equal(a.world.state.stats.harvested,5);
+   for(const i of a.intervals.filter(t=>t.ms===100))i.f();
+   assert.equal(a.data.get(S.KEY),saved);
+   a.window.dispatchEvent(new a.window.Event('verdant:save'));
+   assert.equal(a.data.get(S.KEY),saved,'an update during practice saves only the original garden');
+   a.click('#demoAction');
+   assert(!a.$('#demoDialog').open);
+   assert.equal(a.world.state,garden);
+   assert.equal(JSON.stringify(garden),before);
+   assert(a.$('#undoBtn').disabled);
+   a.click('#stepAction');a.click('#stepAction');
+   assert(a.$('#playDemo').hidden);
+   if(width<=900){a.click('#phoneTools');a.click('[data-phone-action=playDemo]');}
+   else{a.click('#helpBtn');a.click('#helpDemo');}
+   assert(a.$('#demoDialog').open);
+   a.click('#demoAction');a.click('#demoAction');a.click('#demoExit');
+   assert.equal(a.world.state,garden);
+   assert.equal(garden.stats.planted,1);
+   a.click('#undoBtn');
+   assert.equal(a.world.state.entities.length,JSON.parse(before).entities.length,'practice leaves the real undo history intact');
+ }
+ const guided=await app({noSavedWorld:true});
+ const first=JSON.stringify(guided.world.state);
+ assert.equal(guided.$('#stepAction').textContent,'Try moss');
+ guided.click('#stepAction');
+ assert.equal(guided.$('#nextSite').hidden,false);
+ guided.click('#nextSite');
+ guided.click('#cancelSite');
+ assert.equal(JSON.stringify(guided.world.state),first,'browsing sites is free');
+ guided.click('#stepAction');guided.click('#stepAction');
+ assert.equal(guided.world.state.stats.planted,1);
+ assert.equal(JSON.parse(guided.data.get(S.KEY)).entities.at(-1).type,'moss');
+ guided.click('#phoneUndo');
+ assert.equal(guided.world.state.entities.length,JSON.parse(first).entities.length);
+ guided.click('#photoBtn');
+ guided.click('#quietOrbit');assert(guided.world.slowOrbit);
+ guided.key('m');assert.equal(guided.world.state.stats.care,0,'no edits from quiet view');
+ guided.click('#showUIBtn');assert(!guided.world.slowOrbit);
+ assert(guided.$('#quietControls').hidden);
  const phone=await app();
  phone.click('#phoneBuild');
  assert.equal(phone.$('#phoneBuild').getAttribute('aria-expanded'),'true');

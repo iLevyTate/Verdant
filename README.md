@@ -8,6 +8,18 @@ A mobile-first, procedural 3D terrarium game. Build a planted landscape with soi
 
 **Plain HTML, CSS, and JavaScript. No Jekyll, Ruby, framework, compilation, or backend is required to host the game.** The Babylon.js engine and environment lighting are bundled locally, and the interface uses device fonts with no external font requests.
 
+## Start playing
+
+**Play demo** opens a practice garden. Find a spot, plant a wildflower, mist it and harvest its seeds. Use **Back** to repeat a step or **Exit demo** to return at any time. Practice never spends your seeds or changes your saved garden. Replay it from **How to play** (the question mark) or **Tools → Play demo** on a phone.
+
+Choose **Try moss** in a new woodland or **Try succulent** in a desert. The leaf pin marks an open spot. Shuffle to see alternatives or cancel to keep exploring. **Plant here** spends the displayed seeds. To pick your own plant, choose it in **Build** and tap soil, or use **Find a spot**. Each suggestion considers local moisture, light, discoveries, roots and room to grow inside the glass.
+
+The journal shows your next action. On phones, look just above the bottom controls. Progress carries over between chapters, so a habitat you discovered early still counts later. Self-sustaining care is the default and you can leave at any time. For unlimited planting, tap the seed balance and switch to **Free build**.
+
+**Unwind** hides the editing controls. On phones it’s in **Tools**. On a keyboard, press **H** to enter and **Esc** to return. Slow orbit and sound are optional. Dragging stops the orbit, and reduced motion keeps the camera still. With sound enabled, rain, planting and discoveries have soft audio cues.
+
+New gardens have a revised planting layout and graded pond banks in woodland and rainforest. Existing saves keep their terrain and specimens. Rain now lands on soil or water, pond impacts create ripples, and runoff transfers moisture between cells according to their area. These are simplified game simulations.
+
 ## Garden fixes
 
 Completed planting and editing actions, including grass, now save immediately with storage confirmation. Continuous soil and sunlight gestures batch their work and save when released. The existing save key, garden format, named slots, plant identities and archived animals are retained.

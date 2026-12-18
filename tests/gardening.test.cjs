@@ -1,4 +1,61 @@
 const assert=require('node:assert/strict'),C=require('../core.js');
+// Suggestions are read-only, fit a mature specimen and use real local
+// conditions. The next chapter should always reflect the remaining step.
+for(const biome of Object.keys(C.BIOMES)){
+ const garden=C.generate('240816',biome);
+ if(biome!=='desert')assert(garden.heights.some(h=>h<garden.water-.15),'the starting pond must contain water');
+ for(let i=0;i<3;i++){
+   const {action,type}=C.gardenStep(garden),save=JSON.stringify(garden);
+   assert.equal(action,'suggest');
+   const sites=C.plantingSites(garden,type);
+   assert(sites.length>1);
+   assert.deepEqual(C.plantingSites(garden,type),sites);
+   assert.deepEqual(C.plantingSites(garden,type,{accept:()=>false}),[]);
+   assert.equal(JSON.stringify(garden),save);
+   const {e,discovery}=sites[0];
+   assert(!C.localConditions(e.x,e.z,garden).submerged);
+   const result=C.place(garden,type,e.x,e.z,{rotation:0});
+   assert.deepEqual(result.entity,e);
+   if(discovery)assert(garden.discoveries.includes(discovery));
+ }
+ assert.equal(C.gardenStep(garden).action,'raise');
+ C.recordSculpt(garden);
+ const {action}=C.gardenStep(garden);
+ assert(['mist','vent'].includes(action));
+ C.care(garden,action);
+ assert(garden.mission>=2);
+ for(let i=0;i<16&&garden.mission<C.MISSIONS.length;i++){
+   const step=C.gardenStep(garden);
+   if(step.action==='suggest'){
+     const site=C.plantingSites(garden,step.type)[0];
+     assert(site,'the next recommended plant has somewhere to grow');
+     assert(C.place(garden,step.type,site.e.x,site.e.z,{rotation:0}).ok);
+   }else if(step.action==='harvest')C.harvest(garden);
+   else{
+     assert(['faster','watch'].includes(step.action));
+     garden.speed=5;
+     C.advance(garden,12);
+   }
+ }
+ assert.equal(garden.mission,C.MISSIONS.length,biome+' can complete the journey with the suggested actions');
+}
+// On an unsaturated slope, the total volume change must equal evaporation.
+// The central disk and the outside half-ring have different areas.
+{
+ const s=flat();
+ s.weather='clear';s.heights[0]=1.3;s.heights[1100]=1.9;
+ s.soil[12]=.74;
+ const weighted=fn=>s.heights.reduce((n,h,i)=>{
+   const r=Math.ceil(i/C.GRID_SEGMENTS);
+   return n+fn(i,h)*(i===0?C.GRID_SEGMENTS/8:r===C.GRID_RINGS?r*.5-.125:r);
+ },0);
+ const before=weighted(i=>s.soil[i]);
+ const loss=weighted((i,h)=>(.035+s.sun*.1)*C.season(s).evap*(.7+h*.16)*.0125);
+ C.advance(s,2);
+ const after=weighted(i=>s.soil[i]);
+ assert(Math.abs(before-loss-after)<1e-7,'runoff cannot create water');
+ assert(s.soil[1100]<s.soil[1200],'uphill cell loses runoff');
+}
 function flat(){const s=C.generate('garden-regressions','woodland','journey');s.entities=[];s.nextId=1;s.heights.fill(.6);s.soil.fill(.6);s.water=s.baseWater=-.6;s.wildGrowth=false;return s;}
 // An empty, paused garden with no mature plants can always resume building.
 const empty=flat();empty.seeds=0;empty.paused=true;const original=JSON.stringify(empty);assert(C.refillSeeds(empty).ok);assert.equal(empty.seeds,12);const expected=JSON.parse(original);expected.seeds=12;assert.deepEqual(empty,expected,'a refill changes only the seed balance');assert(!C.refillSeeds(empty).ok,'repeat taps cannot stack packets');

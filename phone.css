@@ -117,3 +117,22 @@
   .care-open .app-shell .vitals {z-index:32}
   .phone-tool-caption span {font-size:12px}
 }
+
+@media (max-width:900px) {
+  .phone-context {flex-wrap:wrap;gap:5px;padding:6px 7px 6px 12px}
+  .phone-context .phone-tool-caption {min-width:110px}
+  .phone-context #gardenActions button:not([hidden]) {min-height:44px;min-width:44px}
+  .phone-context #stepAction {padding:7px 10px}
+  .phone-context #gardenActions {gap:4px}
+  .phone-context:has(#cancelSite:not([hidden])) #gardenActions {flex:1 1 180px}
+  .phone-context:has(#cancelSite:not([hidden])) .phone-tool-caption {flex:1 1 130px}
+  .app-shell .world-toast,.world-toast {bottom:auto;top:calc(60px + env(safe-area-inset-top))}
+  body .app-shell .world-toast.visible {background:var(--phone-surface);color:var(--phone-ink)}
+}
+@media (max-width:370px),(max-width:900px) and (orientation:landscape) and (max-height:549px) {
+  .phone-context .phone-tool-caption {flex-basis:100%}
+  .phone-context #gardenActions {flex:1}
+  .phone-context .phone-tool-caption strong {font-size:14px}
+  #quietControls button {font-size:12px;padding:6px}
+  #quietControls button svg {display:none}
+}
