@@ -55,7 +55,7 @@
     }
     function raw(){try{return storage().getItem(KEY)??storage().getItem(LATEST)??storage().getItem(RECOVERY)??storage().getItem(BACKUP)??storage().getItem(CHECKPOINT);}catch(error){return null;}}
     function checkpointOriginal(){if(!canWrite())return failure('other-tab');
-      try{const store=storage(),current=store.getItem(KEY);if(current===null)return failure('no-world');if(current!==expected)return failure('conflict');write(store,CHECKPOINT,current);return{ok:true};}catch(error){return failure('storage-failed',error);}
+      try{const store=storage(),current=store.getItem(KEY);if(current===null)return failure('no-world');if(current!==expected)return failure('conflict');/* Recovery must not prune older restore points to make room. */store.setItem(CHECKPOINT,current);if(store.getItem(CHECKPOINT)!==current)throw Error('Browser storage did not retain this checkpoint.');return{ok:true};}catch(error){return failure('storage-failed',error);}
     }
     function restoreFromRaw(data){if(!canWrite())return failure('other-tab');
       try{

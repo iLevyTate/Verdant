@@ -45,8 +45,13 @@ async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
    a.window.document.dispatchEvent(new a.window.Event('freeze'));
    a.window.dispatchEvent(new a.window.Event('pagehide'));
    assert.equal(a.data.get(S.KEY),a.original,'leaving during startup keeps the original save');
+   const evt=new a.window.Event('verdant:save',{cancelable:true});evt.checkpoint=true;
+   assert(a.window.dispatchEvent(evt));assert.equal(a.data.get(S.KEY),a.original);assert.equal(a.data.get(S.CHECKPOINT),a.original,'an update during startup checkpoints original bytes');
    const b=await app({waitForScene:true});
-   b.world.finishLoading();
+   b.window.document.hidden=true;b.world.finishLoading();
+   assert(b.$('.app-shell').hasAttribute('inert'));
+   assert(!b.intervals.some(t=>t.ms===100));assert.equal(b.data.get(S.KEY),b.original);
+   b.window.document.hidden=false;b.window.document.dispatchEvent(new b.window.Event('visibilitychange'));
    assert(!b.$('.app-shell').hasAttribute('inert'));
    assert(!b.canvas.hasAttribute('inert'));
    assert.equal(b.intervals.filter(t=>t.ms===100).length,1);
@@ -229,7 +234,7 @@ async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
  a.$('#world').focus();const beforeModifiers=JSON.stringify(a.world.state);a.key('m',{ctrlKey:true});a.key('m',{altKey:true});a.key('m',{repeat:true});assert.equal(JSON.stringify(a.world.state),beforeModifiers,'browser shortcuts/repeated keydowns must not mist the garden');a.key('h');assert(a.$('body').classList.contains('ui-hidden'));a.key('h',{repeat:true});assert(a.$('body').classList.contains('ui-hidden'));a.key('Escape');assert(!a.$('body').classList.contains('ui-hidden'));
  a.click('#careToggle');a.$('#world').focus();assert(!a.$('body').classList.contains('care-open'),'Tab can leave the care sheet normally');
  a=await app();a.change('#glassSelect','false');a.click('#newWorldBtn');const beforeReplace=JSON.stringify(a.world.state),beforeStorage=a.data.get(S.KEY);a.store.fail=S.HISTORY;a.$('#worldForm').dispatchEvent(new a.window.Event('submit',{bubbles:true,cancelable:true}));assert(a.$('#worldDialog').open,'failed backup must keep the form open');assert.equal(JSON.stringify(a.world.state),beforeReplace);assert.equal(a.data.get(S.KEY),beforeStorage);a.$('#worldDialog').close();a.store.fail=null;a.click('#undoBtn');assert.equal(a.world.state.glassVisible,true,'a failed replacement must not consume Undo');
- for(const options of [{rendererFailure:true},{engineMissing:true}]){a=await app(options);assert(a.$('.app-shell').hasAttribute('inert'));assert.equal(a.$('#loading').getAttribute('role'),'alert');assert(a.$('[data-export-original]'));assert.equal(a.data.get(S.KEY),a.original,'startup failure must preserve the original bytes');a.click('[data-export-original]');assert.equal(await a.downloads.at(-1).text(),a.original);a.registration.releaseReady=true;a.click('[data-check-updates]');await tick();assert(a.$('#updateDialog').open);a.click('[data-update-app]');assert.equal(a.waiting.messages.length,1,'an engine failure must still allow a checkpointed app update');assert.equal(a.data.get(S.BACKUP),a.original);}
+ for(const options of [{rendererFailure:true},{engineMissing:true}]){a=await app(options);assert(a.$('.app-shell').hasAttribute('inert'));assert.equal(a.$('#loading').getAttribute('role'),'alert');assert(a.$('[data-export-original]'));assert.equal(a.data.get(S.KEY),a.original,'startup failure must preserve the original bytes');a.click('[data-export-original]');assert.equal(await a.downloads.at(-1).text(),a.original);a.registration.releaseReady=true;a.click('[data-check-updates]');await tick();assert(a.$('#updateDialog').open);a.click('[data-update-app]');assert.equal(a.waiting.messages.length,1,'an engine failure must still allow a checkpointed app update');assert.equal(a.data.get(S.CHECKPOINT),a.original);assert.equal(a.data.get(S.KEY),a.original);}
  a=await app({engineMissing:true,noSavedWorld:true});a.registration.releaseReady=true;a.click('[data-check-updates]');await tick();a.click('[data-update-app]');assert.equal(a.waiting.messages.length,1,'an empty installation must not be blocked by a nonexistent save');assert.equal(a.data.get(S.KEY),undefined);
  a=await app();const other=JSON.parse(a.data.get(S.KEY));other.seeds+=1;a.data.set(S.KEY,JSON.stringify(other));a.click('#saveBtn');assert(!a.$('#saveWarning').hidden);assert(!a.$('#loadSavedCopy').hidden);assert.equal(a.location.reloads,0,'a conflict must never silently reload or overwrite');
  // Vessel design is an edit of the current garden, not New world.

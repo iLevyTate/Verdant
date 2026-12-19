@@ -72,6 +72,7 @@
         location.replace(url);
       });
       action('Try again', () => location.reload());
+      action('Export or recover saved garden', () => location.assign(new URL('recovery.html', document.baseURI)));
       loading.append(actions);
     }, 15000);
   </script>

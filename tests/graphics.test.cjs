@@ -15,46 +15,45 @@ world.state.graphics='cinematic';const manual=resolution;for(let i=0;i<500;i++)G
 world.state.graphics='auto';sandbox.document.hidden=true;const performance=JSON.stringify(world.performanceState);G.adapt(world,.05);assert.equal(JSON.stringify(world.performanceState),performance,'background tabs must not downgrade graphics');sandbox.document.hidden=false;G.adapt(world,8);assert.equal(JSON.stringify(world.performanceState),performance,'resume spikes must not downgrade graphics');assert.equal(world.state.graphics,'auto','adaptation must not overwrite the saved quality setting');
 console.log('Passed: bounded automatic render scaling, gradual quality recovery, manual graphics preservation, background/resume behavior, and saved setting preservation.');
 
-// Simulate a decoder that never calls either callback, an explicit failure,
-// and a fast success. Only the abandoned internal texture may be unblocked.
-{
-  const timers=[],removed=[];
+
+// Separate public handles, bounded retries, and adversarial callback order.
+(async()=>{
+  const timers=[],removed=[],loads=[];
+  sandbox.queueMicrotask=queueMicrotask;
   sandbox.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length;};
   sandbox.clearTimeout=id=>{if(id)timers[id-1].cancelled=true;};
+  let synchronousFailure=false,shared=null;
   Object.assign(sandbox.BABYLON,{
     Color3:{White:()=>({}),FromHexString:hex=>hex},PBRMaterial:class{},
     Texture:class{
       constructor(url,scene,mips,flip,sampling,onLoad,onError){
-        Object.assign(this,{url,onLoad,onError,internal:{url},updates:0});
+        Object.assign(this,{url,onLoad,onError,internal:shared&&url.endsWith('.ktx2')?shared:{url,_references:1}});
+        loads.push(this);
+        if(synchronousFailure&&url.endsWith('.ktx2'))onError();
       }
       getInternalTexture(){return this.internal;}
       isReady(){return !!this.ready;}
-      updateURL(url){this.url=url;this.internal={url};this.updates++;}
-    }
+      dispose(){this.disposed=true;this.internal._references--;}
+    },
+    RawTexture:{CreateRGBATexture:(data)=>({data,ready:true,getInternalTexture:()=>({}),isReady:()=>true})}
   });
-  const scene={getEngine:()=>({getCaps:()=>({etc2:true})}),removePendingData:data=>removed.push(data)};
-  const texture=asset=>G.scannedMaterial(scene,asset,asset).albedoTexture;
-  const slow=texture('soil'),previous=slow.getInternalTexture();
-  assert.equal(timers.length,1);
-  assert.equal(timers[0].ms,7000);
-  timers[0].fn();
-  assert.equal(slow.url,'assets/textures/soil_diff.jpg');
-  assert.deepEqual(removed,[previous]);
-  slow.onError();
-  assert.equal(slow.updates,1);
-  const failed=texture('rock');
-  failed.onError();
-  assert(timers[1].cancelled);
-  assert.equal(failed.updates,1);
-  const fast=texture('bark');
-  fast.ready=true;
-  fast.onLoad();
-  assert(timers[2].cancelled);
-  assert.equal(fast.updates,0);
-  const basic={...sandbox,window:{location:{search:'?graphics=basic'}},URLSearchParams};
-  vm.runInNewContext(fs.readFileSync(require.resolve(APP+'graphics.js'),'utf8'),basic);
-  const material=basic.window.VerdantGraphics.terrainMaterial(scene,'woodland');
-  assert.equal(material.albedoTexture,undefined);
-  assert.equal(timers.length,3);
-  console.log('Passed: stalled compressed textures, JPEG fallback, normal decode and basic graphics.');
-}
+  const scene=()=>({getEngine:()=>({getCaps:()=>({etc2:true})}),removePendingData:data=>removed.push(data),onDisposeObservable:{addOnce(fn){this.fn=fn;}}});
+  const tick=()=>new Promise(resolve=>queueMicrotask(resolve));
+  const sc=scene(),material=G.scannedMaterial(sc,'soil','soil'),old=material.albedoTexture,normal=material.bumpTexture,arm=material.metallicTexture;
+  assert.equal(timers.length,3);assert(timers.every(t=>t.ms===7000));
+  const other=G.scannedMaterial(sc,'other soil','soil');assert.equal(other.albedoTexture,old);
+  timers[0].fn();await tick();
+  const jpeg=material.albedoTexture;assert.notEqual(jpeg,old);assert.equal(jpeg.url,'assets/textures/soil_diff.jpg');assert.equal(other.albedoTexture,jpeg);assert(old.disposed);assert.deepEqual(removed,[old.internal]);
+  old.onLoad();old.onError();await tick();assert.equal(material.albedoTexture,jpeg);
+  timers[3].fn();await tick();assert(material.albedoTexture.ready);assert.equal(other.albedoTexture,material.albedoTexture);assert(jpeg.disposed);
+  normal.onError();await tick();assert.deepEqual(Array.from(material.bumpTexture.data),[128,128,255,255]);assert.equal(material.bumpTexture.level,.65);
+  timers[2].fn();await tick();assert.deepEqual(Array.from(material.metallicTexture.data),[255,235,0,255]);assert(arm.disposed);
+  const sc2=scene();synchronousFailure=true;const failed=G.scannedMaterial(sc2,'rock','rock');await tick();assert.match(failed.albedoTexture.url,/\.jpg$/);failed.albedoTexture.onError();await tick();assert(failed.albedoTexture.ready);synchronousFailure=false;
+  const n=timers.length,fast=G.scannedMaterial(scene(),'bark','bark').albedoTexture;fast.ready=true;fast.onLoad();await tick();assert(timers[n].cancelled);timers[n].fn();await tick();assert(!fast.disposed);
+  shared={url:'shared',_references:2};const sc3=scene(),m=G.scannedMaterial(sc3,'shared','shared');m.albedoTexture.onError();await tick();assert(!removed.includes(shared),'must not release another active owner');shared=null;
+  const sc4=scene(),start=timers.length,m4=G.scannedMaterial(sc4,'disposed','disposed');sc4.isDisposed=true;for(const t of timers.slice(start))t.fn();await tick();assert.match(m4.albedoTexture.url,/\.ktx2$/);
+  const basic={...sandbox,window:{location:{search:'?graphics=basic'}},URLSearchParams};vm.runInNewContext(fs.readFileSync(require.resolve(APP+'graphics.js'),'utf8'),basic);
+  const L=basic.window.VerdantGraphics,count=loads.length;assert.equal(L.effectiveQuality('cinematic'),'performance');assert.equal(L.terrainMaterial(scene(),'woodland').albedoTexture,undefined);assert.equal(loads.length,count);
+  const before=resolution;for(let i=0;i<500;i++)L.adapt(world,.05);assert.equal(resolution,before);
+  console.log('Passed: separate texture handles, compressed and JPEG stalls, neutral normal/ARM fallback, late and synchronous callbacks, shared ownership, successful loads and basic graphics.');
+})().catch(e=>{console.error(e);process.exitCode=1;});
