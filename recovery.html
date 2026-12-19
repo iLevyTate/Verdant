@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ecede4">
+<title>Verdant recovery</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;color:#25382a;background:#ecede4}body{max-width:36rem;margin:0 auto;padding:2rem 1.25rem}h1{font-size:1.65rem;margin:0}p{margin:.65rem 0 1.2rem}section{border-top:1px solid #a8b3a5;padding:1rem 0}h2{font-size:1.1rem;margin:0 0 .5rem}button,a.action{box-sizing:border-box;display:block;width:100%;text-align:center;font:inherit;font-weight:600;padding:.7rem;border:1px solid #496749;border-radius:.5rem;background:#fff;color:#25382a;text-decoration:none;margin:.65rem 0}button:disabled{opacity:.55}#status{overflow-wrap:anywhere}label{display:block}input{width:1.1rem;height:1.1rem;vertical-align:middle}@media(prefers-color-scheme:dark){:root{background:#18241c;color:#eef4eb}button,a.action{background:#263c2d;color:#eef4eb}}
+</style>
+</head>
+<body>
+<main>
+<h1>Recover your garden</h1>
+<p>This page works without the 3D renderer. It does not reset, restore, or delete any garden data.</p>
+<section>
+<h2>Save your garden first</h2>
+<p>Download the original saved world and, if available, a separate archive of garden slots, backups and preferences. The archive is for safekeeping, not direct import.</p>
+<button id="exportWorld" disabled>Download saved world</button>
+<button id="exportArchive" disabled>Download recovery archive</button>
+</section>
+<section>
+<h2>Reopen Verdant</h2>
+<a class="action" href="./?graphics=basic">Open with simpler graphics</a>
+<a class="action" href="./">Try normal graphics</a>
+</section>
+<section>
+<h2>Check for an update</h2>
+<p>Close any other Verdant windows after exporting their unsaved changes. Installing an update changes cached application files, not saved gardens.</p>
+<button id="check">Check for updates</button>
+<label><input type="checkbox" id="ack"> I have exported any available garden data and closed other Verdant windows.</label>
+<button id="apply" disabled>Apply downloaded update</button>
+</section>
+<p id="status" role="status">Checking saved data…</p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id),status=message=>{$('status').textContent=message;};
+  const primary='verdant-world-v1',keys=[primary,primary+'-latest',primary+'-backup',primary+'-before-update',primary+'-recovery',primary+'-history','verdant-gardens-v1','verdant-device-v1'];
+  let registration,busy=false,applying=false;
+  function read(){
+    const values={};
+    for(const key of keys){const value=localStorage.getItem(key);if(value!==null)values[key]=value;}
+    return values;
+  }
+  function download(name,raw){
+    const url=URL.createObjectURL(new Blob([raw],{type:'application/json'})),a=document.createElement('a');
+    a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  function refresh(){
+    try{
+      const data=read();$('exportWorld').disabled=!Object.hasOwn(data,primary);$('exportArchive').disabled=!Object.keys(data).length;
+      status(Object.hasOwn(data,primary)?'An original saved world is available.':Object.keys(data).length?'No primary world found. Other stored copies or preferences are available in the archive.':'No saved garden found in this browser profile. Check that this is the original browser and site.');
+    }catch{status('Browser storage is unavailable. Keep the existing site data and retry in the original browser.');}
+  }
+  $('exportWorld').onclick=()=>{try{const raw=read()[primary];if(raw===undefined){refresh();return;}download('verdant-saved-world-recovery.json',raw);status('Original world download requested. Verify the file in Downloads.');}catch{status('Could not read or download the original world. No saved data was changed.');}};
+  $('exportArchive').onclick=()=>{try{const data=read();if(!Object.keys(data).length){refresh();return;}download('verdant-recovery-archive.json',JSON.stringify({format:'verdant-recovery-archive-v1',savedAt:new Date().toISOString(),storage:data},null,2));status('Archive download requested. Verify the file in Downloads.');}catch{status('Could not read or download the archive. No saved data was changed.');}};
+  function updateButtons(){ $('check').disabled=busy||applying;$('apply').disabled=busy||applying||!registration?.waiting||!$('ack').checked; }
+  function watch(){if(registration?.waiting){status('An update is downloaded. Close other Verdant windows, export your data, then apply it here.');}else if(registration?.installing){status('Downloading update files…');registration.installing.addEventListener('statechange',watch,{once:true});}else status('No waiting update is available. Reopen Verdant or check again while online.');updateButtons();}
+  $('ack').onchange=updateButtons;
+  $('check').onclick=async()=>{
+    if(!navigator.serviceWorker||!window.isSecureContext){status('Updates require a secure browser with service workers.');return;}
+    busy=true;updateButtons();
+    let timer;
+    try{
+      registration=await Promise.race([navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),15000);})]);clearTimeout(timer);
+      registration.addEventListener('updatefound',watch);
+      await Promise.race([registration.update(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),15000);})]);watch();
+    }catch{status('Update check could not complete. Reconnect and try again. Saved data was not changed.');}
+    finally{clearTimeout(timer);busy=false;updateButtons();}
+  };
+  $('apply').onclick=()=>{
+    const worker=registration?.waiting;if(!worker||!$('ack').checked||applying)return;
+    applying=true;updateButtons();status('Applying the downloaded update…');
+    let timer;
+    const finish=()=>{if(worker.state==='activated'){clearTimeout(timer);applying=false;status('Update activated. Reopen Verdant using either graphics mode.');updateButtons();}else if(worker.state==='redundant'){clearTimeout(timer);applying=false;status('Update could not activate. The saved garden was not changed.');updateButtons();}};
+    worker.addEventListener('statechange',finish);
+    timer=setTimeout(()=>{applying=false;status('Activation is taking longer than expected. Check again before reopening.');updateButtons();},15000);
+    try{worker.postMessage({type:'ACTIVATE_UPDATE'});finish();}catch{clearTimeout(timer);applying=false;status('Update could not start. No garden data was changed.');updateButtons();}
+  };
+  refresh();updateButtons();
+})();
+</script>
+</body>
+</html>

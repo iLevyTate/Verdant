@@ -70,7 +70,7 @@ hydrateIcons();
 const workspace=window.VerdantWorkspace?.create(()=>localStorage,C.validate);
 const editingAllowed=()=>workspace?.editable!==false&&window.VerdantPWA?.canEdit!==false;
 const saveStore=window.VerdantSaves.create(()=>localStorage,C.validate,editingAllowed),undo=[],redo=[],canvas=$('#world');
-let saveProblemShown=false;
+let saveProblemShown=false,gameReady=false;
 let worldLoad=null,memories,arrival,quietTimer;
 let state,world,selected='fern',category='plants',brush=.85,rotation=0,size=1,inspectId=null,movingId=null,guideTab='journey';
 let previewFrame=null,pendingPreview=null,strokePainted=null;
@@ -94,13 +94,14 @@ function saveFeedback(status,text){
   mobile.title=text;
   const label=$('#saveStatus');label.dataset.state=status;if(label.textContent!==text)label.textContent=text;$$('[data-settings-save-status]').forEach(e=>{e.dataset.state=status;if(e.textContent!==text)e.textContent=text;});}
 function save(announce=false,checkpoint=false,next=state){
+  if(!gameReady)return false; // Loading or recovering must never commit the reconstructed world.
   if(next===state){sealHistory();workspace?.savePreferences(state);}clearTimeout(saveTimer);lastSaveAttempt=performance.now();const result=saveStore.save(next,{checkpoint,manual:announce});
   if(result.ok){lastSave=performance.now();memories?.saved();saveProblemShown=false;$('#saveWarning').hidden=result.historySaved!==false&&result.mirrorSaved!==false&&!workspace?.preferenceError;if(workspace?.preferenceError)$('#saveWarningText').textContent='Your garden is saved, but device settings could not be confirmed. Retry saving or export a copy.';else if(result.historySaved===false||result.mirrorSaved===false)$('#saveWarningText').textContent='Your garden is saved. There wasn’t room to confirm every backup. Export a copy or free storage.';saveFeedback('saved','Saved on this device');if($('#lastSavedInfo'))$('#lastSavedInfo').textContent='Last saved '+new Date().toLocaleTimeString()+'.';if(announce)toast(workspace?.preferenceError?'Your garden is saved. Device settings need a retry.':'Your garden and settings are saved.');return true;}
   $('#saveWarning').hidden=false;$('#saveWarningText').textContent=result.code==='conflict'?'Another tab saved a different world. Export this copy, then load the saved world to continue safely.':'Browser storage could not save your changes. Export a copy now, then retry saving.';$('#loadSavedCopy').hidden=result.code!=='conflict';
   saveFeedback('error',result.code==='conflict'?'Another tab changed this world':'Not saved · retry or export');
   if(announce||!saveProblemShown){toast(result.code==='conflict'?'Another tab saved this world. Export this copy or reload before saving.':'Saving is unavailable. Export your world before leaving.');saveProblemShown=true;}return false;
 }
-window.addEventListener('verdant:save',event=>{const ok=state?save(false,!!event.checkpoint):worldLoad?.status==='new'||event.checkpoint&&saveStore.checkpointOriginal().ok;if(!ok)event.preventDefault();});
+window.addEventListener('verdant:save',event=>{const ok=gameReady&&state?save(false,!!event.checkpoint):worldLoad?.status==='new'||event.checkpoint&&saveStore.checkpointOriginal().ok;if(!ok)event.preventDefault();});
 function showSaveRecovery(result){
   $('#loading').hidden=true;$('#recoveryMessage').textContent=result.code==='storage-unavailable'?'Browser storage is unavailable. Your saved world has not been replaced. Restore storage access and retry.':'Your existing saved world could not be loaded safely. It has not been replaced with a new world. Download a copy, retry, or restore an available backup.';
   $('#downloadRecovery').disabled=saveStore.raw()===null;$('#restoreBackup').hidden=!result.backupAvailable;openDialog('#saveRecoveryDialog');
@@ -895,7 +896,7 @@ function bindMemories(){
   if(!window.VerdantMemories)return;
   memories=window.VerdantMemories.create({
     world,canvas,current:()=>state,raw:()=>saveStore.raw(),commit:()=>save(),toast,
-    ready:()=>editingAllowed()&&!demo&&!stroke&&!suggestion&&!saveProblemShown&&world.state===state,
+    ready:()=>gameReady&&editingAllowed()&&!demo&&!stroke&&!suggestion&&!saveProblemShown&&world.state===state,
     open:selector=>{
       $('#visitorsEnabled').checked=state.visitors!==false;
       openDialog(selector);
@@ -1122,7 +1123,7 @@ function bind(){
   canvas.addEventListener('pointercancel',()=>{world.brushFoliage?.(null);finishStroke();pointer=null;});canvas.addEventListener('lostpointercapture',()=>{finishStroke();pointer=null;});canvas.addEventListener('pointerleave',()=>{world.brushFoliage?.(null);if(!stroke&&!suggestion){lastHover=null;pendingPreview=null;world.showBrush(null);}});
   document.addEventListener('focusin',e=>{if(window.innerWidth<=900&&document.body.classList.contains('care-open')&&!$('#carePanel').contains(e.target)&&e.target!==$('#careToggle')&&e.target!==$('#phoneCare')&&e.target!==$('#phoneBuild'))closeCare();});
   document.addEventListener('keydown',e=>{
-    if($('dialog[open]'))return;const key=e.key.toLowerCase();
+    if(!gameReady||$('dialog[open]'))return;const key=e.key.toLowerCase();
     if(key==='escape'){e.preventDefault();if(document.body.classList.contains('ui-hidden'))toggleUI();else if(document.body.classList.contains('care-open'))closeCare(true);else if(movingId!==null)cancelMove();else if(inspectId!==null)closeInspector(true);else select('observe');return;}
     if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)||document.activeElement.isContentEditable)return;if(document.activeElement.tagName==='BUTTON'&&(e.code==='Space'||key==='enter'))return;
     if(document.body.classList.contains('ui-hidden')){if(key==='h'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)toggleUI();return;}
@@ -1134,7 +1135,7 @@ function bind(){
   // Commit a partial soil stroke (including chapter credit) and any
   // debounced controls before relinquishing ownership of the garden.
   function flushGarden(){
-    if(!editingAllowed())return;
+    if(!gameReady||!editingAllowed())return;
     if(stroke&&strokeChanged)finishStroke();
     else save();
   }
@@ -1142,6 +1143,7 @@ function bind(){
   window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
   document.addEventListener('freeze',flushGarden);
   document.addEventListener('visibilitychange',()=>{
+    if(!gameReady)return;
     if(document.hidden){flushGarden();if(ambient)ambient.context.suspend();}
     else{
       const visit=editingAllowed()&&!demo?C.returnVisit(state,Date.now()):null;
@@ -1153,12 +1155,34 @@ function bind(){
 function startupError(engineMissing=false){
   const loading=$('#loading'),hasOriginal=saveStore.raw()!==null,exportButton=hasOriginal?'<button data-export-original>Download saved world</button>':state?'<button data-export-world>Export starting world</button>':'';
   loading.classList.add('startup-error');loading.setAttribute('role','alert');
-  loading.innerHTML='<div class="loading-leaf">❧</div><h1>Verdant<span>.</span></h1><p>'+(engineMissing?'The rendering engine could not load. Check your connection, then retry.':'This browser could not start 3D rendering. Open Verdant in a browser with WebGL enabled.')+' Your saved world has not been replaced.</p><div class="startup-actions"><button id="startupRetry">Try again</button>'+exportButton+'<button data-check-updates>Check for updates</button><button data-get-app>Install or download</button></div><p class="startup-update" data-update-status role="status">Updates are checked automatically.</p>';
+  loading.innerHTML='<div class="loading-leaf">❧</div><h1>Verdant<span>.</span></h1><p>'+(engineMissing?'The rendering engine could not load. Check your connection, then retry.':'This browser could not start 3D rendering. Open Verdant in a browser with WebGL enabled.')+' Your saved world has not been replaced.</p><div class="startup-actions"><button id="startupRetry">Try again</button>'+exportButton+'<button data-check-updates>Check for updates</button><button data-get-app>Install or download</button><a href="recovery.html">Open safe recovery</a></div><p class="startup-update" data-update-status role="status">Updates are checked automatically.</p>';
 }
 function start(){
   try{const loaded=worldLoad=saveStore.load();if(loaded.status==='recovery'){showSaveRecovery(loaded);return;}const restored=loaded.status==='loaded';state=restored?loaded.state:C.generate();arrival=restored&&workspace?.editable!==false?C.returnVisit(state,Date.now()):null;syncCare();initialInteraction();brush=state.brush||.85;workspace?.applyPreferences(state);world=new TerrariumWorld(canvas,state);lastWeather=C.weatherAt(state).kind;bind();bindWorkspace();bindMemories();renderKit();refreshUI();world.resize();
-    let last=performance.now(),updates=0;setInterval(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.5);last=now;if(document.hidden||demo)return;syncCare(true);const simStart=performance.now(),events=editingAllowed()&&!world.contextLost?C.advance(state,dt):[];world.recordSimulation?.(performance.now()-simStart);if(events.length){handleEvents(events);changed();}if(stroke&&strokePoint&&now-lastBrush>85)applyBrush(strokePoint);if(++updates%5===0){refreshUI();const weather=C.weatherAt(state);if(weather.kind!==lastWeather){lastWeather=weather.kind;note(weather.name+' across the '+weather.season.toLowerCase()+' landscape');}}if(editingAllowed()&&now-lastSaveAttempt>10000)save();},100);
-    world.scene.executeWhenReady(()=>{$('.app-shell').removeAttribute('inert');$('.app-shell').setAttribute('aria-busy','false');canvas.removeAttribute('inert');if(editingAllowed())save();memories?.welcome(arrival);arrival=null;const loading=$('#loading');loading.style.opacity='0';setTimeout(()=>{loading.remove();refreshEditing();},650);if(state.careMode==='pet')toast('Garden care · '+C.careStatus(state)+'. Open Care to tend your garden.');});
+    let sceneReady=false;
+    function finishStartup(){
+      if(gameReady||!sceneReady||document.hidden||world.contextLost)return;
+      gameReady=true;
+      document.removeEventListener('visibilitychange',finishStartup);
+      window.removeEventListener('verdant:renderer-restored',finishStartup);
+      const shell=$('.app-shell'),loading=$('#loading');
+      shell.removeAttribute('inert');
+      shell.setAttribute('aria-busy','false');
+      canvas.removeAttribute('inert');
+      loading.style.opacity='0';
+      setTimeout(()=>{loading.remove();refreshEditing();},650);
+      // Start the clock only once the garden can be played. Slow assets and
+      // retries must not advance or autosave a garden behind the loading screen.
+      syncCare();
+      let last=performance.now(),updates=0;setInterval(()=>{const now=performance.now(),dt=Math.min((now-last)/1000,.5);last=now;if(document.hidden||demo)return;syncCare(true);const simStart=performance.now(),events=editingAllowed()&&!world.contextLost?C.advance(state,dt):[];world.recordSimulation?.(performance.now()-simStart);if(events.length){handleEvents(events);changed();}if(stroke&&strokePoint&&now-lastBrush>85)applyBrush(strokePoint);if(++updates%5===0){refreshUI();const weather=C.weatherAt(state);if(weather.kind!==lastWeather){lastWeather=weather.kind;note(weather.name+' across the '+weather.season.toLowerCase()+' landscape');}}if(editingAllowed()&&now-lastSaveAttempt>10000)save();},100);
+      if(editingAllowed())save();
+      memories?.welcome(arrival);
+      arrival=null;
+      if(state.careMode==='pet')toast('Garden care · '+C.careStatus(state)+'. Open Care to tend your garden.');
+    }
+    document.addEventListener('visibilitychange',finishStartup);
+    window.addEventListener('verdant:renderer-restored',finishStartup);
+    world.scene.executeWhenReady(()=>{sceneReady=true;finishStartup();});
   }catch(e){console.error('Verdant could not start:',e);startupError();}
 }
 if(!window.BABYLON){worldLoad=saveStore.load();if(worldLoad.status==='recovery')showSaveRecovery(worldLoad);else{state=worldLoad.state||undefined;startupError(true);}}else{const ownership=workspace?.acquire(navigator.locks);if(ownership?.then)ownership.then(start);else start();}
