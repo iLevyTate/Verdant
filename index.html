@@ -46,6 +46,35 @@
 <body>
   <div class="safe-viewport" aria-hidden="true"></div>
   <div id="loading" class="loading"><div class="loading-leaf">❧</div><h1>Verdant<span>.</span></h1><p>A little world is taking root…</p><div class="loading-track"><i></i></div></div>
+  <script>
+    // Keep recovery available even if a deferred game script never arrives.
+    setTimeout(() => {
+      const loading = document.getElementById('loading');
+      if (!loading || loading.hidden || loading.style.opacity === '0' || loading.classList.contains('startup-error')) return;
+      const url = new URL(location.href);
+      const basic = url.searchParams.get('graphics') === 'basic';
+      loading.classList.add('startup-error');
+      const message = loading.querySelector('p');
+      message.setAttribute('role', 'status');
+      message.textContent = basic
+        ? 'Still loading. Check your connection or retry in a browser with WebGL enabled.'
+        : 'Still loading. You can wait or reopen your garden with simpler graphics. Your display preferences will stay the same.';
+      const actions = document.createElement('div');
+      actions.className = 'startup-actions';
+      function action(label, run) {
+        const button = document.createElement('button');
+        button.textContent = label;
+        button.onclick = run;
+        actions.append(button);
+      }
+      if (!basic) action('Open with simpler graphics', () => {
+        url.searchParams.set('graphics', 'basic');
+        location.replace(url);
+      });
+      action('Try again', () => location.reload());
+      loading.append(actions);
+    }, 15000);
+  </script>
   <canvas id="world" tabindex="0" inert aria-label="Interactive 3D terrarium. Choose an element and tap the soil to add it. Drag to rotate. Scroll or pinch to zoom."></canvas>
   <section id="saveWarning" class="save-warning" role="alert" hidden><strong>Your latest progress is not saved</strong><p id="saveWarningText"></p><div><button data-export-world>Export world</button><button id="retrySave">Retry saving</button><button id="loadSavedCopy" hidden>Load saved copy</button></div></section>
   <div class="app-shell" inert aria-busy="true">

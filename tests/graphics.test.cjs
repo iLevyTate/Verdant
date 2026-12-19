@@ -14,3 +14,47 @@ assert.equal(world.detailBudget,1);
 world.state.graphics='cinematic';const manual=resolution;for(let i=0;i<500;i++)G.adapt(world,.05);assert.equal(resolution,manual,'automatic tuning must respect manual Cinematic mode');world.state.graphics='performance';G.adapt(world,.05);assert.equal(resolution,manual);
 world.state.graphics='auto';sandbox.document.hidden=true;const performance=JSON.stringify(world.performanceState);G.adapt(world,.05);assert.equal(JSON.stringify(world.performanceState),performance,'background tabs must not downgrade graphics');sandbox.document.hidden=false;G.adapt(world,8);assert.equal(JSON.stringify(world.performanceState),performance,'resume spikes must not downgrade graphics');assert.equal(world.state.graphics,'auto','adaptation must not overwrite the saved quality setting');
 console.log('Passed: bounded automatic render scaling, gradual quality recovery, manual graphics preservation, background/resume behavior, and saved setting preservation.');
+
+// Simulate a decoder that never calls either callback, an explicit failure,
+// and a fast success. Only the abandoned internal texture may be unblocked.
+{
+  const timers=[],removed=[];
+  sandbox.setTimeout=(fn,ms)=>{timers.push({fn,ms});return timers.length;};
+  sandbox.clearTimeout=id=>{if(id)timers[id-1].cancelled=true;};
+  Object.assign(sandbox.BABYLON,{
+    Color3:{White:()=>({}),FromHexString:hex=>hex},PBRMaterial:class{},
+    Texture:class{
+      constructor(url,scene,mips,flip,sampling,onLoad,onError){
+        Object.assign(this,{url,onLoad,onError,internal:{url},updates:0});
+      }
+      getInternalTexture(){return this.internal;}
+      isReady(){return !!this.ready;}
+      updateURL(url){this.url=url;this.internal={url};this.updates++;}
+    }
+  });
+  const scene={getEngine:()=>({getCaps:()=>({etc2:true})}),removePendingData:data=>removed.push(data)};
+  const texture=asset=>G.scannedMaterial(scene,asset,asset).albedoTexture;
+  const slow=texture('soil'),previous=slow.getInternalTexture();
+  assert.equal(timers.length,1);
+  assert.equal(timers[0].ms,7000);
+  timers[0].fn();
+  assert.equal(slow.url,'assets/textures/soil_diff.jpg');
+  assert.deepEqual(removed,[previous]);
+  slow.onError();
+  assert.equal(slow.updates,1);
+  const failed=texture('rock');
+  failed.onError();
+  assert(timers[1].cancelled);
+  assert.equal(failed.updates,1);
+  const fast=texture('bark');
+  fast.ready=true;
+  fast.onLoad();
+  assert(timers[2].cancelled);
+  assert.equal(fast.updates,0);
+  const basic={...sandbox,window:{location:{search:'?graphics=basic'}},URLSearchParams};
+  vm.runInNewContext(fs.readFileSync(require.resolve(APP+'graphics.js'),'utf8'),basic);
+  const material=basic.window.VerdantGraphics.terrainMaterial(scene,'woodland');
+  assert.equal(material.albedoTexture,undefined);
+  assert.equal(timers.length,3);
+  console.log('Passed: stalled compressed textures, JPEG fallback, normal decode and basic graphics.');
+}

@@ -1,6 +1,8 @@
 (function(root){
   'use strict';
   const B=BABYLON,cache=new WeakMap;
+  // A recovery launch bypasses downloaded maps and post-processing for this page only.
+  const basic=root.location?.search && new URLSearchParams(root.location.search).get('graphics')==='basic';
   const col=s=>B.Color3.FromHexString(s);
   function materials(scene){if(!cache.has(scene))cache.set(scene,new Map);return cache.get(scene);}
   function detailMaterial(scene,name,hex,roughness=.6,alpha=1){
@@ -13,12 +15,18 @@
     m.set(key,p);return p;
   }
   function configure(world,quality='auto'){
+    if(basic)quality='performance';
     const engine=world.engine,s=world.scene,headless=engine instanceof B.NullEngine;s.metadata??={};s.metadata.verdantSurfaceDetail=quality!=='performance';world.renderDirty=true;
     if(world.pipeline){world.pipeline.dispose();world.pipeline=null;}if(world.ambientOcclusion){world.ambientOcclusion.dispose();world.ambientOcclusion=null;}
     world.setupReflections?.(quality);world.graphicsMode=quality;world.renderTier=quality==='performance'?'performance':quality==='cinematic'?'cinematic':'balanced';
     world.detailBudget=1;
     if(headless)return;if(B.KhronosTextureContainer2&&document.baseURI){const base=new URL('vendor/ktx2/',document.baseURI);Object.assign(B.KhronosTextureContainer2.URLConfig,{jsDecoderModule:new URL('decoder.js',base).href,jsMSCTranscoder:new URL('msc_basis_transcoder.js',base).href,wasmMSCTranscoder:new URL('msc_basis_transcoder.wasm',base).href});}if(!world.sceneInstrumentation&&B.SceneInstrumentation){world.sceneInstrumentation=new B.SceneInstrumentation(s);world.sceneInstrumentation.captureFrameTime=true;world.engineInstrumentation=new B.EngineInstrumentation(engine);world.engineInstrumentation.captureGPUFrameTime=!!engine.getCaps().timerQuery;world.engineInstrumentation.captureShaderCompilationTime=true;}
     const phone=window.innerWidth<900,pixelRatio=window.devicePixelRatio||1,cap=quality==='performance'?1:quality==='cinematic'?2:phone?1.55:1.8;world.baseHardwareScale=1/Math.max(1,Math.min(pixelRatio,cap));world.performanceState=null;engine.setHardwareScalingLevel(world.baseHardwareScale);
+    if(basic){
+      s.shadowsEnabled=false;
+      engine.resize();
+      return;
+    }
     if(!s.environmentTexture){const env=B.CubeTexture.CreateFromPrefilteredData('assets/studio.env',s);env.name='bundled studio light';env.rotationY=.8;s.environmentTexture=env;s.environmentIntensity=.65;}
     s.imageProcessingConfiguration.toneMappingEnabled=true;s.imageProcessingConfiguration.toneMappingType=B.ImageProcessingConfiguration.TONEMAPPING_ACES;s.imageProcessingConfiguration.exposure=1.17;s.imageProcessingConfiguration.contrast=1.09;
     let p;try{p=new B.DefaultRenderingPipeline('verdant rendering',true,s,[world.camera]);p.fxaaEnabled=true;p.samples=quality==='cinematic'&&engine.webGLVersion>1?4:1;p.bloomEnabled=false;p.bloomThreshold=.94;p.bloomWeight=.10;p.bloomKernel=32;p.bloomScale=.4;p.sharpenEnabled=quality==='cinematic';if(p.sharpenEnabled){p.sharpen.edgeAmount=.12;p.sharpen.colorAmount=1;}world.pipeline=p;}catch(error){p?.dispose();world.pipeline=null;s.imageProcessingConfiguration.applyByPostProcess=false;console.info('Post-processing is unavailable; keeping the base renderer.');}
@@ -100,11 +108,31 @@
   function scannedTexture(scene,asset,kind,scale=1){
     const key=asset+kind+scale,m=materials(scene);if(m.has(key))return m.get(key);const fallback='assets/textures/'+asset+'_'+kind+'.jpg',caps=scene.getEngine().getCaps(),compressed=kind==='diff'&&!!(caps.astc||caps.bptc||caps.etc2),file=compressed?fallback.replace('.jpg','.ktx2'):fallback;let texture;
     if(scene.getEngine() instanceof B.NullEngine){texture=B.RawTexture.CreateRGBATexture(new Uint8Array([128,128,255,255]),1,1,scene);texture.metadata={offlineSource:file};}
-    else{let retried=false;texture=new B.Texture(file,scene,false,false,B.Texture.TRILINEAR_SAMPLINGMODE,null,()=>{if(file!==fallback&&!retried){retried=true;texture.updateURL(fallback);}});}
+    else{
+      let timer;
+      function retryJPEG(){
+        if(scene.isDisposed || texture.url!==file || !compressed || texture.isReady())return;
+        clearTimeout(timer);
+        // A stalled decoder never fires onError. Babylon tracks pending loads by
+        // internal texture, even after updateURL replaces the public texture's map.
+        const previous=texture.getInternalTexture();
+        texture.updateURL(fallback);
+        texture.name=fallback;
+        if(previous)scene.removePendingData(previous);
+      }
+      texture=new B.Texture(file,scene,false,false,B.Texture.TRILINEAR_SAMPLINGMODE,
+        ()=>clearTimeout(timer),retryJPEG);
+      if(compressed)timer=setTimeout(retryJPEG,7000);
+    }
     texture.name=file;texture.gammaSpace=kind==='diff';texture.uScale=texture.vScale=scale;texture.anisotropicFilteringLevel=8;m.set(key,texture);return texture;
   }
   function scannedMaterial(scene,name,asset,scale=1){
-    const m=materials(scene);if(m.has(name))return m.get(name);const p=new B.PBRMaterial(name,scene);p.albedoColor=B.Color3.White();p.metallic=0;p.roughness=.92;p.albedoTexture=scannedTexture(scene,asset,'diff',scale);p.bumpTexture=scannedTexture(scene,asset,'nor_gl',scale);p.bumpTexture.level=.65;p.metallicTexture=scannedTexture(scene,asset,'arm',scale);p.useRoughnessFromMetallicTextureAlpha=false;p.useRoughnessFromMetallicTextureGreen=true;p.useMetallnessFromMetallicTextureBlue=true;p.useAmbientOcclusionFromMetallicTextureRed=true;p.environmentIntensity=.55;p.metadata={retained:true};m.set(name,p);return p;
+    const m=materials(scene);if(m.has(name))return m.get(name);const p=new B.PBRMaterial(name,scene);p.albedoColor=B.Color3.White();p.metallic=0;p.roughness=.92;
+    if(basic){
+      p.albedoColor=col(asset==='bark_brown_01'?'#886849':'#a8a594');
+      p.metadata={retained:true};m.set(name,p);return p;
+    }
+    p.albedoTexture=scannedTexture(scene,asset,'diff',scale);p.bumpTexture=scannedTexture(scene,asset,'nor_gl',scale);p.bumpTexture.level=.65;p.metallicTexture=scannedTexture(scene,asset,'arm',scale);p.useRoughnessFromMetallicTextureAlpha=false;p.useRoughnessFromMetallicTextureGreen=true;p.useMetallnessFromMetallicTextureBlue=true;p.useAmbientOcclusionFromMetallicTextureRed=true;p.environmentIntensity=.55;p.metadata={retained:true};m.set(name,p);return p;
   }
   function botanicalMaterial(scene,type){
     const m=materials(scene),key='botanical material '+type;if(m.has(key))return m.get(key);const leaf=new B.PBRMaterial(type+' botanical surface',scene);leaf.albedoColor=B.Color3.White();leaf.metallic=0;leaf.roughness=type==='moss'?.91:type==='succulent'?.39:.68;leaf.backFaceCulling=false;leaf.twoSidedLighting=true;leaf.environmentIntensity=.65;
@@ -117,7 +145,7 @@
     if(root.VerdantDynamics&&!['rock','crystal','log'].includes(type)){new root.VerdantDynamics.PlantSurface(leaf,type);if(!woody)new root.VerdantDynamics.PlantSurface(structure,type);if(['flower','mushroom'].includes(type))new root.VerdantDynamics.PlantSurface(detail,type);}
     const multi=new B.MultiMaterial(key,scene);multi.subMaterials=[type==='rock'?scannedMaterial(scene,'weathered mineral','rock_01',1):leaf,structure,detail];if(type==='crystal'){leaf.roughness=.17;leaf.indexOfRefraction=1.48;leaf.clearCoat.isEnabled=true;leaf.clearCoat.intensity=.8;}m.set(key,multi);return multi;
   }
-  function terrainMaterial(scene,biome,side=false){const p=scannedMaterial(scene,'living '+biome+(side?' soil wall':' soil'),biome==='desert'?'sand_01':'forest_ground_04',4);p.albedoColor=col(biome==='desert'?'#f0e5cf':biome==='tropical'?'#aaa394':'#d4bd98');p.roughness=biome==='tropical'?.76:.96;if(!side&&root.VerdantDynamics&&!p.verdantSoil)p.verdantSoil=new root.VerdantDynamics.SoilSurface(p,scannedTexture(scene,'rock_01','diff',1));return p;}
+  function terrainMaterial(scene,biome,side=false){const p=scannedMaterial(scene,'living '+biome+(side?' soil wall':' soil'),biome==='desert'?'sand_01':'forest_ground_04',4);p.albedoColor=col(biome==='desert'?'#f0e5cf':biome==='tropical'?'#aaa394':'#d4bd98');p.roughness=biome==='tropical'?.76:.96;if(!basic&&!side&&root.VerdantDynamics&&!p.verdantSoil)p.verdantSoil=new root.VerdantDynamics.SoilSurface(p,scannedTexture(scene,'rock_01','diff',1));return p;}
   function glass(scene){const p=new B.PBRMaterial('polished clear glass',scene);p.albedoColor=col('#e3eee4');p.metallic=0;p.roughness=.035;p.alpha=.024;p.indexOfRefraction=1.45;p.backFaceCulling=false;p.twoSidedLighting=true;p.disableDepthWrite=true;p.transparencyMode=B.PBRMaterial.PBRMATERIAL_ALPHABLEND;p.clearCoat.isEnabled=true;p.clearCoat.intensity=.5;p.clearCoat.roughness=.025;p.environmentIntensity=.62;return p;}
   root.VerdantGraphics={stageColor,displayed,configure,creatureMaterial,detailMaterial,glass,adapt,botanicalMaterial,terrainMaterial,scannedMaterial};
 })(window);

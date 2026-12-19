@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{parseHTML}=require('linkedom');
 const C=require('../core.js'),S=require('../saves.js'),W=require('../workspace.js');
 class Bus{constructor(){this.listeners=new Map();}addEventListener(k,f){const a=this.listeners.get(k)||[];a.push(f);this.listeners.set(k,a);}async emit(k){for(const f of this.listeners.get(k)||[])await f({type:k});}}
-async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false,width=390,existingData=null,withMemories=false}={}){
+async function app({waitForScene=false,rendererFailure=false,engineMissing=false,noSavedWorld=false,width=390,existingData=null,withMemories=false}={}){
  const {window,document}=parseHTML(fs.readFileSync(require.resolve('../index.html'),'utf8'));
  Object.defineProperty(window.HTMLSelectElement.prototype,'value',{configurable:true,get(){return this.querySelector('option[selected]')?.getAttribute('value')??(Number(this.getAttribute('size'))>1||this.hasAttribute('multiple')?'':this.querySelector('option')?.getAttribute('value')??'');},set(v){for(const o of this.querySelectorAll('option'))o.toggleAttribute('selected',o.getAttribute('value')===String(v));}});
  for(const d of document.querySelectorAll('dialog')){Object.defineProperty(d,'open',{get(){return this.hasAttribute('open');}});d.showModal=()=>d.setAttribute('open','');d.close=()=>{d.removeAttribute('open');d.dispatchEvent(new window.Event('close',{bubbles:true}));};}
@@ -11,7 +11,7 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
  const initial=C.generate('mobile-ui','woodland','sandbox');initial.entities=[{id:1,type:'tree',x:0,z:0,scale:.7,growth:1,health:1,rotation:0,variant:0,phase:0,harvest:.6},{id:2,type:'bunny',x:-2,z:-2,scale:.9,growth:1,health:1,rotation:0,variant:0,phase:0}];initial.nextId=3;initial.heights.fill(.6);initial.soil.fill(.6);initial.water=-.6;initial.wildGrowth=false;
  const original=JSON.stringify(initial),data=existingData||new Map(noSavedWorld?[]:[[S.KEY,original]]),store={fail:null,ignore:null,getItem:k=>data.get(k)??null,setItem(k,v){if(k===this.fail)throw Error('quota');if(k!==this.ignore)data.set(k,v);}},timeouts=[],intervals=[],downloads=[],frames=[];let now=100,world;
  class World{
-  constructor(canvas,state){if(rendererFailure)throw Error('WebGL not supported');world=this;this.camera={attachControl(){},detachControl(){}};this.scene={executeWhenReady:f=>f()};this.rebuild(state);}
+  constructor(canvas,state){if(rendererFailure)throw Error('WebGL not supported');world=this;this.camera={attachControl(){},detachControl(){}};this.scene={executeWhenReady:f=>{if(waitForScene)this.finishLoading=f;else f();}};this.rebuild(state);}
   rebuild(state){this.state=state;this.visuals=new Map(state.entities.map(e=>[e.id,{root:{position:{x:e.x,y:.6,z:e.z}}}]));}
   addEntity(e){this.visuals.set(e.id,{root:{position:{x:e.x,y:.6,z:e.z}}});}removeEntity(id){this.visuals.delete(id);}moveEntity(e){this.addEntity(e);}refreshPlant(){}refreshTerrain(){}updateClimate(){}showBrush(p){if(!p)this.ghostVisible=false;}showPreview(){this.ghostVisible=true;this.previewed=true;this.previewCalls=(this.previewCalls||0)+1;}resize(){}resetCamera(){this.closeup=false;this.closeupId=null;}frameSeedling(e){this.bloom=e.id;}mist(){}setGraphics(){}focusEntity(){}lookCloser(id){this.closeup=id;this.closeupId=id;}setGlassVisible(v){this.glass=v;}canPlacePlant(){return{ok:true};}canPlaceObject(){return{ok:true};}reducedMotion(){return this.state.motion==='reduced';}performanceReport(){return'60 fps';}pointAt(x,z){this.pickCalls=(this.pickCalls||0)+1;return{x,y:.6,z};}pickBranch(){return 3;}pickEntity(x,z){return this.state.entities.find(e=>Math.hypot(e.x-x,e.z-z)<.1)?.id??null;}
  }
@@ -34,6 +34,25 @@ async function app({rendererFailure=false,engineMissing=false,noSavedWorld=false
 }
 async function tick(){for(let i=0;i<6;i++)await Promise.resolve();}
 (async()=>{
+ // Loading may stall while the user backgrounds the app or retries in basic mode.
+ {
+   const a=await app({waitForScene:true});
+   assert(a.$('.app-shell').hasAttribute('inert'));
+   assert(!a.intervals.some(t=>t.ms===100));
+   const paused=a.world.state.paused;
+   a.key(' ');
+   assert.equal(a.world.state.paused,paused);
+   a.window.document.dispatchEvent(new a.window.Event('freeze'));
+   a.window.dispatchEvent(new a.window.Event('pagehide'));
+   assert.equal(a.data.get(S.KEY),a.original,'leaving during startup keeps the original save');
+   const b=await app({waitForScene:true});
+   b.world.finishLoading();
+   assert(!b.$('.app-shell').hasAttribute('inert'));
+   assert(!b.canvas.hasAttribute('inert'));
+   assert.equal(b.intervals.filter(t=>t.ms===100).length,1);
+   b.timeouts.find(t=>t.ms===650&&t.active).f();
+   assert.equal(b.$('#loading'),null);
+ }
  // The album is optional. A device without IndexedDB must still welcome
  // returning players, commit edits and preserve the pre-visit backup.
  {
